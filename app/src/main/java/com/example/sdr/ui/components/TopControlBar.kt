@@ -21,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LiveGreen
 import com.example.ui.theme.MutedSlateSurface
 import com.example.ui.theme.PillBorder
+import com.example.ui.theme.RecordCoral
 import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.TabularMonoStyle
 import com.example.ui.theme.TerracottaAccent
@@ -62,6 +65,7 @@ fun TopControlBar(
     onHardwareClick: () -> Unit,
     onBandsClick: () -> Unit,
     onModeSelected: (OperatingMode) -> Unit,
+    onToggleStreaming: () -> Unit,
     onGainChipClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -70,14 +74,14 @@ fun TopControlBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             // Left Group: Hardware Selector Chip + Frequency Span & BANDS pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -86,7 +90,7 @@ fun TopControlBar(
                         .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
                         .clickable(onClick = onHardwareClick)
-                        .padding(horizontal = 10.dp)
+                        .padding(horizontal = 8.dp)
                         .testTag("hardware_selector_chip"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -94,19 +98,19 @@ fun TopControlBar(
                         Text(
                             text = uiState.hardwareStatusTag,
                             style = TabularMonoStyle.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = TextPrimary
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Icon(
                             imageVector = Icons.Filled.KeyboardArrowDown,
                             contentDescription = "Select SDR hardware",
                             tint = TextSecondary,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                     Box(
@@ -141,31 +145,31 @@ fun TopControlBar(
                         .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
                         .clickable(onClick = onBandsClick)
-                        .padding(start = 10.dp, end = 5.dp)
+                        .padding(start = 9.dp, end = 4.dp)
                         .testTag("bands_chip"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = spanLabel,
                         style = TabularMonoStyle.copy(
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = TextPrimary
                         ),
                         maxLines = 1
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(7.dp))
                             .background(SoftPeach)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = stringResource(R.string.label_bands),
                             fontFamily = InterFontFamily,
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = CharcoalBg
                         )
@@ -197,11 +201,62 @@ fun TopControlBar(
                 )
             }
 
-            // Right Status: GAIN + ADC indicator + USB + Battery
+            // Right Status: START/STOP Streaming + GAIN + ADC indicator + USB + Battery
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                val isActivelyStreaming = uiState.usbConnected && uiState.isStreaming
+                val streamBg by animateColorAsState(
+                    targetValue = when {
+                        isActivelyStreaming -> RecordCoral.copy(alpha = 0.20f)
+                        uiState.usbConnected -> SoftPeach
+                        else -> WarmPillSurface
+                    },
+                    label = "streamToggleBg"
+                )
+                val streamBorder = when {
+                    isActivelyStreaming -> RecordCoral
+                    uiState.usbConnected -> SoftPeach
+                    else -> PillBorder
+                }
+                val streamContentColor = when {
+                    isActivelyStreaming -> RecordCoral
+                    uiState.usbConnected -> CharcoalBg
+                    else -> SoftPeach
+                }
+
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(streamBg)
+                        .border(1.dp, streamBorder, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onToggleStreaming)
+                        .padding(horizontal = 9.dp)
+                        .testTag("stream_toggle_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isActivelyStreaming) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_stream_toggle),
+                        tint = streamContentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isActivelyStreaming) R.string.action_stop_stream else R.string.action_start_stream
+                        ),
+                        style = TabularMonoStyle.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = streamContentColor
+                        ),
+                        maxLines = 1
+                    )
+                }
+
                 val isClip = uiState.signalMetrics.adcClipping
                 Row(
                     modifier = Modifier
@@ -214,7 +269,7 @@ fun TopControlBar(
                             RoundedCornerShape(10.dp)
                         )
                         .clickable(onClick = onGainChipClick)
-                        .padding(horizontal = 10.dp)
+                        .padding(horizontal = 8.dp)
                         .testTag("top_gain_pill"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -223,7 +278,7 @@ fun TopControlBar(
                             Text(
                                 text = "GAIN ",
                                 style = TabularMonoStyle.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary
                                 )
@@ -231,7 +286,7 @@ fun TopControlBar(
                             Text(
                                 text = "${uiState.gainDb.toInt()}dB",
                                 style = TabularMonoStyle.copy(
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SoftPeach
                                 )
@@ -262,7 +317,7 @@ fun TopControlBar(
                     contentDescription = stringResource(R.string.cd_usb_status),
                     tint = if (uiState.usbConnected) SoftPeach else TextSecondary,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(19.dp)
                         .clickable(onClick = onHardwareClick)
                 )
 
@@ -270,7 +325,7 @@ fun TopControlBar(
                     imageVector = if (uiState.batteryLevelPct > 85) Icons.Filled.BatteryFull else Icons.Filled.BatteryStd,
                     contentDescription = stringResource(R.string.cd_battery_status),
                     tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
         }
@@ -300,14 +355,14 @@ private fun OperatingModeSegment(
             .clip(RoundedCornerShape(14.dp))
             .background(bgColor)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 14.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             fontFamily = InterFontFamily,
-            fontSize = 11.5.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = textColor
         )

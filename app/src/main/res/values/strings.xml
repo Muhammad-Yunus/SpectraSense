@@ -16,4 +16,10 @@
     <string name="cd_send_prompt">Send prompt</string>
     <string name="cd_gain_decrease">Decrease gain</string>
     <string name="cd_gain_increase">Increase gain</string>
+    <string name="action_start_stream">START</string>
+    <string name="action_stop_stream">STOP</string>
+    <string name="cd_stream_toggle">Start or stop live I/Q streaming</string>
+    <string name="cd_freq_step_down">Decrease frequency by step</string>
+    <string name="cd_freq_step_up">Increase frequency by step</string>
+    <string name="cd_freq_step_select">Select frequency step size</string>
 </resources>

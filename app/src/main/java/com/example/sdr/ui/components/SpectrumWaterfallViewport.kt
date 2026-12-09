@@ -22,13 +22,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,11 +53,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.sdr.model.FrequencyStep
 import com.example.sdr.model.SignalMetrics
 import com.example.sdr.ui.SpectrumPlotState
 import com.example.ui.theme.BaselineSlate
@@ -74,14 +89,19 @@ import kotlin.math.roundToInt
 fun SpectrumWaterfallViewport(
     spectrumState: SpectrumPlotState,
     cursorFreqHz: Long,
+    frequencyStep: FrequencyStep,
     metrics: SignalMetrics,
     usbConnected: Boolean,
+    isStreaming: Boolean,
     baseEnabled: Boolean,
     peakEnabled: Boolean,
     onToggleBase: () -> Unit,
     onTogglePeak: () -> Unit,
+    onStepFrequency: (Int) -> Unit,
+    onSelectFrequencyStep: (FrequencyStep) -> Unit,
     onCursorFractionChange: (Float) -> Unit,
     onScanUsbClick: () -> Unit,
+    onResumeStreamingClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val spanHz = (spectrumState.spanEndHz - spectrumState.spanStartHz).coerceAtLeast(1L).toDouble()
@@ -326,7 +346,18 @@ fun SpectrumWaterfallViewport(
                         )
                     }
 
-                    if (!hasData) {
+                    // Top-right floating Frequency Stepper: [◀] [100 kHz ▾] [▶]
+                    FrequencyStepCapsule(
+                        frequencyStep = frequencyStep,
+                        onStepDown = { onStepFrequency(-1) },
+                        onStepUp = { onStepFrequency(1) },
+                        onSelectStep = onSelectFrequencyStep,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    )
+
+                    if (!usbConnected) {
                         // Honest USB hardware standby prompt (no fake curve)
                         Column(
                             modifier = Modifier
@@ -382,7 +413,82 @@ fun SpectrumWaterfallViewport(
                                 )
                             }
                         }
+                    } else if (!isStreaming && !hasData) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MutedSlateSurface.copy(alpha = 0.94f))
+                                .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Streaming Stopped",
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = TextPrimary
+                            )
+                            Button(
+                                onClick = onResumeStreamingClick,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SoftPeach,
+                                    contentColor = CharcoalBg
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .testTag("resume_stream_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "START STREAM",
+                                    style = TabularMonoStyle.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
                     } else {
+                        if (!isStreaming) {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 8.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MutedSlateSurface.copy(alpha = 0.92f))
+                                    .border(1.dp, SoftPeach.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onResumeStreamingClick)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .testTag("stream_paused_badge"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    tint = SoftPeach,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "PAUSED",
+                                    style = TabularMonoStyle.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SoftPeach
+                                    )
+                                )
+                            }
+                        }
+
                         // Live Anchored Signal Callout Badge
                         val density = LocalDensity.current
                         val calloutX = (cursorFrac * plotWidthPx).roundToInt()
@@ -398,8 +504,8 @@ fun SpectrumWaterfallViewport(
                         }
                         val offsetYPx = (calloutY - with(density) { 14.dp.roundToPx() })
                             .coerceIn(
-                                with(density) { 36.dp.roundToPx() },
-                                (plotHeightPx - with(density) { 32.dp.roundToPx() }).roundToInt().coerceAtLeast(40)
+                                with(density) { 42.dp.roundToPx() },
+                                (plotHeightPx - with(density) { 32.dp.roundToPx() }).roundToInt().coerceAtLeast(44)
                             )
 
                         val calloutFreq = String.format(Locale.US, "%.2fM", cursorFreqHz / 1_000_000.0)
@@ -455,7 +561,7 @@ fun SpectrumWaterfallViewport(
 
         Spacer(Modifier.height(4.dp))
 
-        // LOWER PLOT: High-Speed 60 FPS Waterfall Spectrogram (48% height)
+        // LOWER PLOT: High-Speed Waterfall Spectrogram (48% height)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -561,6 +667,176 @@ fun SpectrumWaterfallViewport(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FrequencyStepCapsule(
+    frequencyStep: FrequencyStep,
+    onStepDown: () -> Unit,
+    onStepUp: () -> Unit,
+    onSelectStep: (FrequencyStep) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var stepMenuExpanded by remember { mutableStateOf(false) }
+    val cdStepDown = stringResource(R.string.cd_freq_step_down)
+    val cdStepUp = stringResource(R.string.cd_freq_step_up)
+    val cdSelectStep = stringResource(R.string.cd_freq_step_select)
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .height(28.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(WarmPillSurface.copy(alpha = 0.92f))
+                .border(1.dp, PillBorder, RoundedCornerShape(7.dp)),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left triangle arrow (◀)
+            Box(
+                modifier = Modifier
+                    .width(28.dp)
+                    .fillMaxHeight()
+                    .clickable(onClick = onStepDown)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = cdStepDown
+                    }
+                    .testTag("freq_step_down_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                TriangleArrowIcon(pointingRight = false, color = SoftPeach)
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(PillBorder)
+            )
+
+            // Center step preset selector (10 kHz / 100 kHz / 1 MHz)
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable { stepMenuExpanded = true }
+                    .padding(horizontal = 7.dp)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = cdSelectStep
+                    }
+                    .testTag("freq_step_selector_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = frequencyStep.label,
+                    style = TabularMonoStyle.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    ),
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(PillBorder)
+            )
+
+            // Right triangle arrow (▶)
+            Box(
+                modifier = Modifier
+                    .width(28.dp)
+                    .fillMaxHeight()
+                    .clickable(onClick = onStepUp)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = cdStepUp
+                    }
+                    .testTag("freq_step_up_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                TriangleArrowIcon(pointingRight = true, color = SoftPeach)
+            }
+        }
+
+        DropdownMenu(
+            expanded = stepMenuExpanded,
+            onDismissRequest = { stepMenuExpanded = false },
+            modifier = Modifier
+                .background(MutedSlateSurface)
+                .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
+        ) {
+            FrequencyStep.entries.forEach { option ->
+                val selected = option == frequencyStep
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = option.label,
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) SoftPeach else TextPrimary
+                                )
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = SoftPeach,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        onSelectStep(option)
+                        stepMenuExpanded = false
+                    },
+                    modifier = Modifier.testTag(
+                        "freq_step_option_${option.label.lowercase(Locale.US).replace(" ", "_")}"
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TriangleArrowIcon(
+    pointingRight: Boolean,
+    color: Color
+) {
+    Canvas(modifier = Modifier.size(9.dp)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            if (pointingRight) {
+                moveTo(w * 0.15f, h * 0.08f)
+                lineTo(w * 0.90f, h * 0.50f)
+                lineTo(w * 0.15f, h * 0.92f)
+            } else {
+                moveTo(w * 0.85f, h * 0.08f)
+                lineTo(w * 0.10f, h * 0.50f)
+                lineTo(w * 0.85f, h * 0.92f)
+            }
+            close()
+        }
+        drawPath(path = path, color = color)
     }
 }
 

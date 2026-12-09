@@ -1,12 +1,16 @@
 package com.example
 
+import com.example.sdr.dsp.AudioDemodulator
 import com.example.sdr.dsp.FftProcessor
 import com.example.sdr.dsp.ModulationClassifier
+import com.example.sdr.model.DemodMode
+import com.example.sdr.model.FrequencyStep
 import com.example.sdr.model.ModulationType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -154,5 +158,72 @@ class SdrDspPipelineTest {
 
         assertTrue("Expected OBW > 85 kHz, got ${metrics.obwHz}", metrics.obwHz > 85_000.0)
         assertEquals(ModulationType.WFM_BROADCAST, metrics.modulation)
+    }
+
+    @Test
+    fun audioDemodulator_carriesOverDecimationAcrossNonMultipleChunksWithoutDroppingSamples() {
+        val sampleRate = 2_400_000
+        val chunkCount = 4
+        val chunkBytes = 16_384 // 8192 I/Q pairs per chunk (not divisible by 50)
+        val totalPairs = (chunkCount * chunkBytes) / 2
+        val fullIq = ByteArray(chunkCount * chunkBytes)
+
+        var fmPhase = 0.0
+        val carrierOffsetHz = 250_000.0
+        val deviationHz = 60_000.0
+        val audioHz = 800.0
+
+        for (n in 0 until totalPairs) {
+            val instFreq = carrierOffsetHz + deviationHz * sin(2.0 * PI * audioHz * n / sampleRate.toDouble())
+            fmPhase += 2.0 * PI * instFreq / sampleRate.toDouble()
+            fullIq[n * 2] = (127.5 + 70.0 * cos(fmPhase)).toInt().coerceIn(0, 255).toByte()
+            fullIq[n * 2 + 1] = (127.5 + 70.0 * sin(fmPhase)).toInt().coerceIn(0, 255).toByte()
+        }
+
+        val demod = AudioDemodulator(48_000).apply {
+            mode = DemodMode.WFM
+            volume = 0.8f
+        }
+
+        val chunkBuf = ByteArray(chunkBytes)
+        val pcmChunkOut = ShortArray(512)
+        val allPcm = mutableListOf<Short>()
+
+        for (c in 0 until chunkCount) {
+            System.arraycopy(fullIq, c * chunkBytes, chunkBuf, 0, chunkBytes)
+            val count = demod.demodulateToPcm(
+                iqBytes = chunkBuf,
+                iqByteCount = chunkBytes,
+                sampleRateHz = sampleRate,
+                targetOffsetHz = carrierOffsetHz.toFloat(),
+                outPcm = pcmChunkOut
+            )
+            for (k in 0 until count) {
+                allPcm.add(pcmChunkOut[k])
+            }
+        }
+
+        // Exact sample preservation: 32,768 I/Q pairs / 50 = 655 PCM samples (0 boundary drops)
+        assertEquals(totalPairs / 50, allPcm.size)
+
+        // Check continuity across chunk boundaries after initial DC/de-emphasis settling
+        var maxBoundaryJump = 0
+        val boundaryIndices = listOf(163, 327, 491)
+        for (idx in boundaryIndices) {
+            val jump = abs(allPcm[idx].toInt() - allPcm[idx - 1].toInt())
+            if (jump > maxBoundaryJump) maxBoundaryJump = jump
+        }
+        assertTrue("Expected smooth transition across chunk boundaries, got jump=$maxBoundaryJump", maxBoundaryJump < 4000)
+
+        // Verify audible demodulated 800 Hz tone amplitude
+        val peakAmp = allPcm.drop(80).maxOf { abs(it.toInt()) }
+        assertTrue("Expected strong WFM demodulated audio > 2500, got $peakAmp", peakAmp > 2500)
+    }
+
+    @Test
+    fun frequencyStepPresets_matchExpectedKhzAndMhzIncrements() {
+        assertEquals(10_000L, FrequencyStep.STEP_10_KHZ.stepHz)
+        assertEquals(100_000L, FrequencyStep.STEP_100_KHZ.stepHz)
+        assertEquals(1_000_000L, FrequencyStep.STEP_1_MHZ.stepHz)
     }
 }

@@ -26,6 +26,12 @@ enum class DemodMode(val label: String) {
     OOK("OOK")
 }
 
+enum class FrequencyStep(val label: String, val stepHz: Long) {
+    STEP_10_KHZ("10 kHz", 10_000L),
+    STEP_100_KHZ("100 kHz", 100_000L),
+    STEP_1_MHZ("1 MHz", 1_000_000L)
+}
+
 enum class BandPreset(
     val label: String,
     val startHz: Long,

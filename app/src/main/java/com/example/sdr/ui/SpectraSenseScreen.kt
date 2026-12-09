@@ -155,6 +155,7 @@ fun SpectraSenseScreen(
                 onHardwareClick = { showHardwareDialog = true },
                 onBandsClick = { showBandsDialog = true },
                 onModeSelected = viewModel::setOperatingMode,
+                onToggleStreaming = viewModel::toggleStreaming,
                 onGainChipClick = {
                     if (uiState.isCopilotExpanded) viewModel.closeCopilot()
                 }
@@ -170,14 +171,19 @@ fun SpectraSenseScreen(
                 SpectrumWaterfallViewport(
                     spectrumState = spectrumState,
                     cursorFreqHz = uiState.cursorFreqHz,
+                    frequencyStep = uiState.frequencyStep,
                     metrics = uiState.signalMetrics,
                     usbConnected = uiState.usbConnected,
+                    isStreaming = uiState.isStreaming,
                     baseEnabled = uiState.baseSubtractionEnabled,
                     peakEnabled = uiState.peakHoldEnabled,
                     onToggleBase = viewModel::toggleBaselineSubtraction,
                     onTogglePeak = viewModel::togglePeakHold,
+                    onStepFrequency = viewModel::stepFrequency,
+                    onSelectFrequencyStep = viewModel::setFrequencyStep,
                     onCursorFractionChange = viewModel::setCursorNormalized,
                     onScanUsbClick = viewModel::scanAndConnectUsb,
+                    onResumeStreamingClick = viewModel::startStreaming,
                     modifier = Modifier.weight(leftWeight)
                 )
 
