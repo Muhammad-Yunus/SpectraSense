@@ -131,6 +131,7 @@ class UsbRtlSdrDriver(
     private var currentSampleRateHz: Int = 2_400_000
     private var currentCenterFreqHz: Long = 433_920_000L
     private var lastAppliedFreqHz: Long = -1L
+    private var lastAppliedIfFreqHz: Long = -1L
     private var currentGainDb: Float = 28.0f
     private var lastAppliedGainIndex: Int = -1
     private var directSamplingActive: Boolean? = null
@@ -321,6 +322,7 @@ class UsbRtlSdrDriver(
         bulkInEndpoint = epIn
         connection = conn
         lastAppliedFreqHz = -1L
+        lastAppliedIfFreqHz = -1L
         lastAppliedGainIndex = -1
         directSamplingActive = null
         tunerVerified = false
@@ -365,6 +367,7 @@ class UsbRtlSdrDriver(
         bulkInEndpoint = null
         activeDevice = null
         lastAppliedFreqHz = -1L
+        lastAppliedIfFreqHz = -1L
         lastAppliedGainIndex = -1
         directSamplingActive = null
         tunerVerified = false
@@ -384,21 +387,27 @@ class UsbRtlSdrDriver(
         if (tunerI2cAddr == R828D_I2C_ADDR) {
             // RTL-SDR Blog V4: R828D + +28.8 MHz HF upconverter + GPIO band switching
             applyDirectSamplingInternal(false)
-            setIfFreq(IF_FREQ_HZ)
+            if (lastAppliedIfFreqHz != IF_FREQ_HZ) {
+                setIfFreq(IF_FREQ_HZ)
+                lastAppliedIfFreqHz = IF_FREQ_HZ
+            }
             setV4GpioForBand(freqHz)
             val tunedRf = if (isHf) freqHz + RTL_XTAL_HZ else freqHz
-            setR82xxMux(tunedRf)
+            setR82xxMux(tunedRf + IF_FREQ_HZ)
             tuneR82xxPll(tunedRf)
         } else {
-            // RTL-SDR Blog V3: R820T2 + automatic Q-branch direct sampling < 28.8 MHz
+            // RTL-SDR Blog V3: R820T2 Low-IF quadrature >= 28.8 MHz, Q-branch direct sampling < 28.8 MHz
             if (isHf) {
                 applyDirectSamplingInternal(true)
-                setIfFreq(0L)
+                lastAppliedIfFreqHz = 0L
                 tuneDirectSamplingNco(freqHz)
             } else {
                 applyDirectSamplingInternal(false)
-                setIfFreq(IF_FREQ_HZ)
-                setR82xxMux(freqHz)
+                if (lastAppliedIfFreqHz != IF_FREQ_HZ) {
+                    setIfFreq(IF_FREQ_HZ)
+                    lastAppliedIfFreqHz = IF_FREQ_HZ
+                }
+                setR82xxMux(freqHz + IF_FREQ_HZ)
                 tuneR82xxPll(freqHz)
             }
         }
@@ -469,14 +478,14 @@ class UsbRtlSdrDriver(
         if (directSamplingActive == enabled) return
         directSamplingActive = enabled
         if (enabled) {
-            // RTL-SDR V3 Q-branch direct sampling (< 28.8 MHz)
-            demodWriteReg(1, 0xB1, 0x1B, 1)
-            demodWriteReg(0, 0x08, 0x4D, 1)
-            demodWriteReg(0, 0x06, 0x90, 1) // Select Q-branch ADC input
+            // RTL-SDR V3 Q-branch direct sampling (< 28.8 MHz): Q-ADC pin via 0x08 = 0xCD
+            demodWriteReg(1, 0xB1, 0x1A, 1)
+            demodWriteReg(0, 0x08, 0xCD, 1)
+            demodWriteReg(0, 0x06, 0x80, 1)
             demodWriteReg(0, 0x19, 0x05, 1)
             demodWriteReg(1, 0x15, 0x00, 1)
         } else {
-            // R820T2 / R828D Low-IF 3.57 MHz mode (In-phase ADC only, Zero-IF disabled)
+            // R820T2 / R828D Low-IF 3.57 MHz quadrature mode (In-phase ADC -> hardware DDC I/Q)
             demodWriteReg(1, 0xB1, 0x1A, 1)
             demodWriteReg(0, 0x08, 0x4D, 1)
             demodWriteReg(0, 0x06, 0x80, 1)
@@ -533,6 +542,8 @@ class UsbRtlSdrDriver(
         demodWriteReg(1, 0xB1, 0x1A, 1)
         demodWriteReg(0, 0x08, 0x4D, 1)
         demodWriteReg(0, 0x0D, 0x83, 1)
+        demodWriteReg(1, 0x3E, 0x00, 1)
+        demodWriteReg(1, 0x3F, 0x00, 1)
     }
 
     private fun setFirCoefficients() {
@@ -585,23 +596,34 @@ class UsbRtlSdrDriver(
         setI2cRepeater(true)
         r82xxWriteBlock(R82XX_REG_START, r82xxRegs, r82xxRegs.size)
 
-        // TV standard + internal IF filter calibration (3.57 MHz Low-IF SDR mode)
+        // r82xx_set_tv_standard(3, TUNER_DIGITAL_TV, 0): 3.57 MHz Low-IF SDR mode
         r82xxWriteMasked(0x0C, 0x00, 0x0F)
         r82xxWriteMasked(0x1D, 0x00, 0x38)
         val calCode = r82xxCalibrate()
-        val lpFine = (11 + (calCode - 8)).coerceIn(0, 15)
-        r82xxWriteMasked(0x0A, 0x10 or lpFine, 0x1F)
-        r82xxWriteMasked(0x0B, 0x6B, 0xEF)
-        r82xxWriteMasked(0x06, 0x00, 0x40) // PRE_DECT off
-        r82xxWriteMasked(0x1A, 0x20, 0x30) // AGC clock 60 Hz
-        r82xxWriteMasked(0x1F, 0x00, 0x80) // Loop-through attenuation off
+        r82xxWriteMasked(0x0A, 0x10 or calCode, 0x1F) // filt_q | fil_cal_code
+        r82xxWriteMasked(0x0B, 0x6B, 0xEF)           // hp_cor = 0x6B
+        r82xxWriteMasked(0x07, 0x00, 0x80)           // img_r = 0x00 (on reg 0x07, NOT 0x08)
+        r82xxWriteMasked(0x06, 0x10, 0x30)           // filt_gain = 0x10 (+3dB, 6MHz)
+        r82xxWriteMasked(0x1E, 0x60, 0x60)           // ext_enable = 0x60
+        r82xxWriteMasked(0x05, 0x80, 0x80)           // loop_through OFF (bit 7 = 1)
+        r82xxWriteMasked(0x1F, 0x00, 0x80)           // lt_att = 0x00
+        r82xxWriteMasked(0x0F, 0x00, 0x80)           // flt_ext_widest = 0x00
+        r82xxWriteMasked(0x19, 0x60, 0x60)           // polyfil_cur = 0x60
 
-        // System frequency / mixer & LNA front-end biases (r82xx_sysfreq_sel)
-        r82xxWriteMasked(0x1D, 0x18, 0x38) // LNA TOP = 3
-        r82xxWriteMasked(0x1C, 0x20, 0xF8) // Mixer TOP = 4
-        r82xxWriteMasked(0x06, 0x10, 0x30) // +3 dB IF filter gain
-        r82xxWriteMasked(0x1E, 0x0E, 0x1F) // LNA discharge current
-        r82xxWriteMasked(0x17, 0x00, 0x08) // Open-drain default off
+        // r82xx_sysfreq_sel(0, TUNER_DIGITAL_TV, SYS_DVBT)
+        r82xxWriteMasked(0x1D, 0x00, 0x38)
+        r82xxWriteMasked(0x11, 0x38, 0x38)           // cp_cur = 0x38 (auto)
+        r82xxWriteMasked(0x17, 0x30, 0x30)           // div_buf_cur = 0x30
+        r82xxWriteMasked(0x0A, 0x40, 0x60)           // filter_cur = 0x40
+        r82xxWriteMasked(0x1D, 0xE5, 0xC7)           // lna_top = 0xE5
+        r82xxWriteMasked(0x1C, 0x24, 0xF8)           // mixer_top = 0x24
+        r82xxWriteReg(0x0D, 0x53)                    // lna_vth_l = 0x53
+        r82xxWriteReg(0x0E, 0x75)                    // mixer_vth_l = 0x75
+        r82xxWriteMasked(0x05, 0x00, 0x60)           // air_cable1_in = 0x00
+        r82xxWriteMasked(0x06, 0x00, 0x08)           // cable2_in = 0x00
+        r82xxWriteMasked(0x06, 0x40, 0x40)           // pre_dect = 0x40 (ON)
+        r82xxWriteMasked(0x1A, 0x20, 0x30)           // agc_clk = 60 Hz
+        r82xxWriteMasked(0x1E, 0x0E, 0x1F)           // lna_discharge = 0x0E
         setI2cRepeater(false)
     }
 
@@ -625,8 +647,8 @@ class UsbRtlSdrDriver(
         return 8
     }
 
-    private fun setR82xxMux(rfFreqHz: Long) {
-        val mhz = rfFreqHz / 1_000_000.0
+    private fun setR82xxMux(loFreqHz: Long) {
+        val mhz = loFreqHz / 1_000_000.0
         val openD: Int
         val rfMuxPoly: Int
         val tfBand: Int
@@ -641,7 +663,7 @@ class UsbRtlSdrDriver(
                 openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x8B
             }
             mhz < 65.0 -> {
-                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x7B
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x78
             }
             mhz < 70.0 -> {
                 openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x69
@@ -649,13 +671,13 @@ class UsbRtlSdrDriver(
             mhz < 75.0 -> {
                 openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x58
             }
-            mhz < 90.0 -> {
+            mhz < 80.0 -> {
                 openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x44
             }
-            mhz < 110.0 -> {
+            mhz < 100.0 -> {
                 openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x34
             }
-            mhz < 140.0 -> {
+            mhz < 120.0 -> {
                 openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x24
             }
             mhz < 180.0 -> {
@@ -664,11 +686,8 @@ class UsbRtlSdrDriver(
             mhz < 250.0 -> {
                 openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x13
             }
-            mhz < 280.0 -> {
-                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x11
-            }
             mhz < 310.0 -> {
-                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x00
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x11
             }
             mhz < 588.0 -> {
                 openD = 0x00; rfMuxPoly = 0x41; tfBand = 0x00
@@ -680,9 +699,11 @@ class UsbRtlSdrDriver(
         setI2cRepeater(true)
         r82xxWriteMasked(0x17, openD, 0x08)
         r82xxWriteMasked(0x1A, rfMuxPoly, 0xC3)
-        r82xxWriteMasked(0x1B, tfBand, 0xFF)
-        r82xxWriteMasked(0x10, 0x00, 0x03) // xtal_cap0p
-        r82xxWriteMasked(0x08, 0x00, 0x80) // image negative
+        r82xxWriteReg(0x1B, tfBand)
+        r82xxWriteMasked(0x10, 0x08, 0x0F) // XTAL_LOW_CAP_0P: xtal_cap0p | 0x08
+        // Clear IMR calibration bits [5:0] only — preserve bit 7 (PWD_AMP) ON!
+        r82xxWriteMasked(0x08, 0x00, 0x3F)
+        r82xxWriteMasked(0x09, 0x00, 0x3F)
         setI2cRepeater(false)
     }
 
