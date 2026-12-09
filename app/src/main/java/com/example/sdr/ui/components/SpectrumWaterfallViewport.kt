@@ -52,20 +52,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.sdr.model.SignalMetrics
 import com.example.sdr.ui.SpectrumPlotState
-import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BaselineSlate
 import com.example.ui.theme.CardBorder
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.CharcoalBg
 import com.example.ui.theme.GridLineColor
 import com.example.ui.theme.InterFontFamily
-import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.MutedSlateSurface
+import com.example.ui.theme.PeachGlow
 import com.example.ui.theme.PillBorder
-import com.example.ui.theme.PillSurface
+import com.example.ui.theme.PlotDarkBg
+import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.TabularMonoStyle
-import com.example.ui.theme.TechSlateSurface
+import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmPillSurface
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -143,7 +144,7 @@ fun SpectrumWaterfallViewport(
                         .fillMaxWidth()
                         .weight(1f)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(ObsidianBg)
+                        .background(CharcoalBg)
                         .border(1.dp, CardBorder, RoundedCornerShape(4.dp))
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
@@ -224,7 +225,7 @@ fun SpectrumWaterfallViewport(
                                 }
                                 drawPath(
                                     path = peakPath,
-                                    color = AmberGold.copy(alpha = 0.90f),
+                                    color = TerracottaAccent.copy(alpha = 0.92f),
                                     style = Stroke(
                                         width = 1.3.dp.toPx(),
                                         pathEffect = peakDashEffect
@@ -232,7 +233,7 @@ fun SpectrumWaterfallViewport(
                                 )
                             }
 
-                            // Live PSD Cyan Trace + Vertical Gradient Fill
+                            // Live PSD Soft Peach Trace + Vertical Gradient Fill
                             if (psdBins.isNotEmpty()) {
                                 livePath.reset()
                                 fillPath.reset()
@@ -255,14 +256,14 @@ fun SpectrumWaterfallViewport(
                                     path = fillPath,
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
-                                            ElectricCyan.copy(alpha = 0.24f),
+                                            SoftPeach.copy(alpha = 0.24f),
                                             Color.Transparent
                                         )
                                     )
                                 )
                                 drawPath(
                                     path = livePath,
-                                    color = ElectricCyan,
+                                    color = SoftPeach,
                                     style = Stroke(
                                         width = 1.8.dp.toPx(),
                                         cap = StrokeCap.Round,
@@ -272,16 +273,16 @@ fun SpectrumWaterfallViewport(
                             }
                         }
 
-                        // Vertical Cyan Cursor Line with Glow
+                        // Vertical Soft Peach Cursor Line with Glow
                         val cx = cursorFrac * w
                         drawLine(
-                            color = ElectricCyan.copy(alpha = 0.25f),
+                            color = SoftPeach.copy(alpha = 0.25f),
                             start = Offset(cx, 0f),
                             end = Offset(cx, h),
                             strokeWidth = 6.dp.toPx()
                         )
                         drawLine(
-                            color = ElectricCyan,
+                            color = SoftPeach,
                             start = Offset(cx, 0f),
                             end = Offset(cx, h),
                             strokeWidth = 1.6.dp.toPx()
@@ -290,12 +291,12 @@ fun SpectrumWaterfallViewport(
                         if (hasData) {
                             val cy = dbToY(cursorDb)
                             drawCircle(
-                                color = ElectricCyan.copy(alpha = 0.35f),
+                                color = SoftPeach.copy(alpha = 0.35f),
                                 radius = 7.dp.toPx(),
                                 center = Offset(cx, cy)
                             )
                             drawCircle(
-                                color = ElectricCyan,
+                                color = SoftPeach,
                                 radius = 3.8.dp.toPx(),
                                 center = Offset(cx, cy)
                             )
@@ -312,14 +313,14 @@ fun SpectrumWaterfallViewport(
                         FloatingPlotToggle(
                             text = "[BASE]",
                             active = baseEnabled,
-                            activeColor = ElectricCyan,
+                            activeColor = SoftPeach,
                             onClick = onToggleBase,
                             testTag = "toggle_base_button"
                         )
                         FloatingPlotToggle(
                             text = "[PEAK]",
                             active = peakEnabled,
-                            activeColor = AmberGold,
+                            activeColor = TerracottaAccent,
                             onClick = onTogglePeak,
                             testTag = "toggle_peak_button"
                         )
@@ -331,7 +332,7 @@ fun SpectrumWaterfallViewport(
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(TechSlateSurface.copy(alpha = 0.92f))
+                                .background(MutedSlateSurface.copy(alpha = 0.94f))
                                 .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -344,7 +345,7 @@ fun SpectrumWaterfallViewport(
                                 Icon(
                                     imageVector = Icons.Filled.Usb,
                                     contentDescription = null,
-                                    tint = ElectricCyan,
+                                    tint = SoftPeach,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
@@ -364,8 +365,8 @@ fun SpectrumWaterfallViewport(
                             Button(
                                 onClick = onScanUsbClick,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = ElectricCyan,
-                                    contentColor = ObsidianBg
+                                    containerColor = SoftPeach,
+                                    contentColor = CharcoalBg
                                 ),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
@@ -408,7 +409,7 @@ fun SpectrumWaterfallViewport(
                             modifier = Modifier
                                 .offset { IntOffset(offsetXPx, offsetYPx) }
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(TechSlateSurface.copy(alpha = 0.94f))
+                                .background(MutedSlateSurface.copy(alpha = 0.94f))
                                 .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
@@ -417,7 +418,7 @@ fun SpectrumWaterfallViewport(
                                 style = TabularMonoStyle.copy(
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ElectricCyan
+                                    color = SoftPeach
                                 ),
                                 maxLines = 1
                             )
@@ -467,7 +468,7 @@ fun SpectrumWaterfallViewport(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF060E1F))
+                    .background(PlotDarkBg)
                     .border(1.dp, CardBorder, RoundedCornerShape(4.dp))
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
@@ -514,16 +515,16 @@ fun SpectrumWaterfallViewport(
                         }
                     }
 
-                    // Vertical cyan cursor spanning waterfall
+                    // Vertical soft peach cursor spanning waterfall
                     val cx = cursorFrac * size.width
                     drawLine(
-                        color = ElectricCyan.copy(alpha = 0.25f),
+                        color = SoftPeach.copy(alpha = 0.25f),
                         start = Offset(cx, 0f),
                         end = Offset(cx, size.height),
                         strokeWidth = 6.dp.toPx()
                     )
                     drawLine(
-                        color = ElectricCyan,
+                        color = SoftPeach,
                         start = Offset(cx, 0f),
                         end = Offset(cx, size.height),
                         strokeWidth = 1.6.dp.toPx()
@@ -544,8 +545,8 @@ fun SpectrumWaterfallViewport(
                         .offset { IntOffset(thumbX, thumbY) }
                         .size(width = 36.dp, height = 28.dp)
                         .clip(RoundedCornerShape(7.dp))
-                        .background(TechSlateSurface.copy(alpha = 0.90f))
-                        .border(1.5.dp, ElectricCyan, RoundedCornerShape(7.dp))
+                        .background(MutedSlateSurface.copy(alpha = 0.90f))
+                        .border(1.5.dp, SoftPeach, RoundedCornerShape(7.dp))
                         .testTag("waterfall_cursor_thumb"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -554,7 +555,7 @@ fun SpectrumWaterfallViewport(
                         style = TabularMonoStyle.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ElectricCyan
+                            color = SoftPeach
                         )
                     )
                 }
@@ -574,7 +575,7 @@ private fun FloatingPlotToggle(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (active) CyanGlow.copy(alpha = 0.16f) else PillSurface.copy(alpha = 0.88f))
+            .background(if (active) PeachGlow else WarmPillSurface.copy(alpha = 0.88f))
             .border(
                 1.dp,
                 if (active) activeColor.copy(alpha = 0.85f) else PillBorder,

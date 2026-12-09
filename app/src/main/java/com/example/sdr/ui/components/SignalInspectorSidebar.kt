@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -24,12 +26,14 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,21 +49,24 @@ import com.example.R
 import com.example.sdr.model.DemodMode
 import com.example.sdr.ui.SdrUiState
 import com.example.ui.theme.AlertCrimson
-import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CardBorder
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LightPeach
 import com.example.ui.theme.LiveGreen
+import com.example.ui.theme.MutedSlateSurface
+import com.example.ui.theme.PeachGlow
 import com.example.ui.theme.PillBorder
-import com.example.ui.theme.PillSurface
+import com.example.ui.theme.PlotDarkBg
 import com.example.ui.theme.RecordCoral
+import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.TabularMonoStyle
-import com.example.ui.theme.TechSlateSurface
+import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmPillSurface
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignalInspectorSidebar(
     uiState: SdrUiState,
@@ -77,61 +84,102 @@ fun SignalInspectorSidebar(
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // TOP CARD: Signal Inspector
+        // TOP CARD: Compact Signal Inspector (no overlapping or clipped sliders on compact landscape)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(12.dp))
-                .background(TechSlateSurface)
+                .background(MutedSlateSurface)
                 .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Header
+            // Header Row + compact ADC badge
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Filled.CellTower,
-                    contentDescription = "Detected modulation",
-                    tint = ElectricCyan,
-                    modifier = Modifier.size(22.dp)
-                )
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (hasStream) "${metrics.modulation.label} " else "NO SIGNAL ",
-                            style = TabularMonoStyle.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasStream) ElectricCyan else TextSecondary
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CellTower,
+                        contentDescription = "Detected modulation",
+                        tint = SoftPeach,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (hasStream) "${metrics.modulation.label} " else "NO SIGNAL ",
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasStream) SoftPeach else TextSecondary
+                                ),
+                                maxLines = 1
                             )
-                        )
-                        Text(
-                            text = if (hasStream) "• ${metrics.confidencePct}%" else "• USB OFF",
-                            style = TabularMonoStyle.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasStream) AmberGold else TextSecondary
+                            Text(
+                                text = if (hasStream) "• ${metrics.confidencePct}%" else "• USB OFF",
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasStream) LightPeach else TextSecondary
+                                ),
+                                maxLines = 1
                             )
+                        }
+                        Text(
+                            text = stringResource(R.string.label_signal_inspector),
+                            fontFamily = InterFontFamily,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.5.sp,
+                            color = TextSecondary
                         )
                     }
+                }
+
+                // Compact ADC status pill moved into header row to keep gain section compact
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(WarmPillSurface)
+                        .border(
+                            1.dp,
+                            if (metrics.adcClipping) AlertCrimson.copy(alpha = 0.7f) else PillBorder,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (metrics.adcClipping) AlertCrimson else LiveGreen)
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = stringResource(R.string.label_signal_inspector),
-                        fontFamily = InterFontFamily,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.6.sp,
-                        color = TextSecondary
+                        text = if (metrics.adcClipping) "ADC CLIP" else "ADC OK",
+                        style = TabularMonoStyle.copy(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (metrics.adcClipping) AlertCrimson else TextSecondary
+                        ),
+                        maxLines = 1
                     )
                 }
             }
 
-            // 2x2 Real DSP Metrics Grid
+            // 2x2 Compact DSP Metrics Grid
             val obwText = if (!hasStream) "--" else if (metrics.obwHz >= 1000.0) {
                 String.format(Locale.US, "%.1f kHz", metrics.obwHz / 1000.0)
             } else {
@@ -141,214 +189,225 @@ fun SignalInspectorSidebar(
             val paprText = if (!hasStream) "--" else String.format(Locale.US, "%.1f dB", metrics.paprDb)
             val dutyText = if (!hasStream) "--" else String.format(Locale.US, "%.0f%%", metrics.dutyCyclePct)
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    InspectorMetricTile("OBW:", obwText, Modifier.weight(1f))
-                    InspectorMetricTile("SNR:", snrText, Modifier.weight(1f))
+                    InspectorMetricTile("OBW", obwText, Modifier.weight(1f))
+                    InspectorMetricTile("SNR", snrText, Modifier.weight(1f))
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    InspectorMetricTile("PAPR:", paprText, Modifier.weight(1f))
-                    InspectorMetricTile("DUTY:", dutyText, Modifier.weight(1f))
+                    InspectorMetricTile("PAPR", paprText, Modifier.weight(1f))
+                    InspectorMetricTile("DUTY", dutyText, Modifier.weight(1f))
                 }
             }
 
-            // Gain Control Section
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Compact Gain Control Row: inline readout + [-] + slim Slider + [+]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Text(
-                    text = String.format(Locale.US, "+%.1f dB", uiState.gainDb),
+                    text = String.format(Locale.US, "+%.0fdB", uiState.gainDb),
                     style = TabularMonoStyle.copy(
-                        fontSize = 15.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
+                        color = SoftPeach
+                    ),
+                    modifier = Modifier.width(46.dp),
+                    maxLines = 1
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(PillSurface)
-                            .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
-                            .clickable { onStepGain(-1.0f) }
-                            .testTag("gain_minus_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Remove,
-                            contentDescription = stringResource(R.string.cd_gain_decrease),
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
 
+                Box(
+                    modifier = Modifier
+                        .size(width = 30.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(WarmPillSurface)
+                        .border(1.dp, PillBorder, RoundedCornerShape(7.dp))
+                        .clickable { onStepGain(-1.0f) }
+                        .testTag("gain_minus_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Remove,
+                        contentDescription = stringResource(R.string.cd_gain_decrease),
+                        tint = TextPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 28.dp) {
                     Slider(
                         value = uiState.gainDb,
                         onValueChange = onGainChange,
                         valueRange = 0f..49.6f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = TextPrimary,
-                            activeTrackColor = ElectricCyan,
-                            inactiveTrackColor = PillBorder
-                        ),
+                        thumb = {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(TextPrimary)
+                                    .border(2.dp, SoftPeach, CircleShape)
+                            )
+                        },
+                        track = { sliderState ->
+                            SliderDefaults.Track(
+                                sliderState = sliderState,
+                                colors = SliderDefaults.colors(
+                                    activeTrackColor = SoftPeach,
+                                    inactiveTrackColor = PillBorder
+                                ),
+                                modifier = Modifier.height(4.dp),
+                                drawStopIndicator = null,
+                                thumbTrackGapSize = 0.dp
+                            )
+                        },
                         modifier = Modifier
                             .weight(1f)
-                            .height(28.dp)
+                            .height(26.dp)
                             .testTag("gain_slider")
                     )
-
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(PillSurface)
-                            .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
-                            .clickable { onStepGain(1.0f) }
-                            .testTag("gain_plus_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = stringResource(R.string.cd_gain_increase),
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (metrics.adcClipping) AlertCrimson else LiveGreen)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = if (metrics.adcClipping) {
-                            "ADC CLIPPING DETECTED"
-                        } else {
-                            "ADC OK (NO CLIPPING)"
-                        },
-                        style = TabularMonoStyle.copy(
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (metrics.adcClipping) AlertCrimson else TextSecondary
-                        )
+                Box(
+                    modifier = Modifier
+                        .size(width = 30.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(WarmPillSurface)
+                        .border(1.dp, PillBorder, RoundedCornerShape(7.dp))
+                        .clickable { onStepGain(1.0f) }
+                        .testTag("gain_plus_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.cd_gain_increase),
+                        tint = TextPrimary,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
 
-            // Demodulation & Recording Row + Volume Slider
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Demodulation & Recording Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .weight(1.75f)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(WarmPillSurface)
+                        .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
                 ) {
-                    // Joined NFM | AM segmented control matching reference mockup
-                    Row(
+                    InspectorDemodSegment(
+                        label = "NFM",
+                        selected = uiState.demodMode == DemodMode.NFM,
+                        onClick = { onDemodSelected(DemodMode.NFM) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "demod_nfm_button"
+                    )
+                    Box(
                         modifier = Modifier
-                            .weight(1.8f)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(PillSurface)
-                            .border(1.dp, PillBorder, RoundedCornerShape(9.dp))
-                    ) {
-                        InspectorDemodSegment(
-                            label = "NFM",
-                            selected = uiState.demodMode == DemodMode.NFM,
-                            onClick = { onDemodSelected(DemodMode.NFM) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "demod_nfm_button"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(38.dp)
-                                .background(PillBorder)
-                        )
-                        InspectorDemodSegment(
-                            label = "AM",
-                            selected = uiState.demodMode == DemodMode.AM || uiState.demodMode == DemodMode.OOK,
-                            onClick = { onDemodSelected(DemodMode.AM) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "demod_am_button"
-                        )
-                    }
-
-                    val rec = uiState.recordingState.isRecording
-                    Row(
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (rec) RecordCoral.copy(alpha = 0.22f) else PillSurface)
-                            .border(
-                                1.dp,
-                                if (rec) RecordCoral else PillBorder,
-                                RoundedCornerShape(9.dp)
-                            )
-                            .clickable(onClick = onToggleRecording)
-                            .padding(horizontal = 8.dp)
-                            .testTag("record_iq_button"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(RecordCoral)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (rec) {
-                                "${uiState.recordingState.bytesWritten / 1024}K"
-                            } else {
-                                "REC IQ"
-                            },
-                            style = TabularMonoStyle.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (rec) RecordCoral else TextPrimary
-                            ),
-                            maxLines = 1
-                        )
-                    }
+                            .width(1.dp)
+                            .height(32.dp)
+                            .background(PillBorder)
+                    )
+                    InspectorDemodSegment(
+                        label = "AM",
+                        selected = uiState.demodMode == DemodMode.AM || uiState.demodMode == DemodMode.OOK,
+                        onClick = { onDemodSelected(DemodMode.AM) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "demod_am_button"
+                    )
                 }
 
+                val rec = uiState.recordingState.isRecording
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (rec) RecordCoral.copy(alpha = 0.22f) else WarmPillSurface)
+                        .border(
+                            1.dp,
+                            if (rec) RecordCoral else PillBorder,
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable(onClick = onToggleRecording)
+                        .padding(horizontal = 6.dp)
+                        .testTag("record_iq_button"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Audio volume",
-                        tint = if (uiState.demodMode != DemodMode.OFF) ElectricCyan else TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(RecordCoral)
                     )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (rec) {
+                            "${uiState.recordingState.bytesWritten / 1024}K"
+                        } else {
+                            "REC IQ"
+                        },
+                        style = TabularMonoStyle.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (rec) RecordCoral else TextPrimary
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Compact Audio Volume Slider Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = "Audio volume",
+                    tint = if (uiState.demodMode != DemodMode.OFF) SoftPeach else TextSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 24.dp) {
                     Slider(
                         value = uiState.audioVolume,
                         onValueChange = onVolumeChange,
                         valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = TextPrimary,
-                            activeTrackColor = ElectricCyan,
-                            inactiveTrackColor = PillBorder
-                        ),
+                        thumb = {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(TextPrimary)
+                                    .border(1.5.dp, SoftPeach, CircleShape)
+                            )
+                        },
+                        track = { sliderState ->
+                            SliderDefaults.Track(
+                                sliderState = sliderState,
+                                colors = SliderDefaults.colors(
+                                    activeTrackColor = SoftPeach,
+                                    inactiveTrackColor = PillBorder
+                                ),
+                                modifier = Modifier.height(4.dp),
+                                drawStopIndicator = null,
+                                thumbTrackGapSize = 0.dp
+                            )
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(22.dp)
@@ -358,9 +417,9 @@ fun SignalInspectorSidebar(
             }
         }
 
-        // BOTTOM CARD: Ask RF Copilot Preview (Cyan-to-Violet gradient border matching mockup)
+        // BOTTOM CARD: Ask RF Copilot Preview (Soft Peach -> Terracotta gradient border)
         val copilotBorderBrush = Brush.linearGradient(
-            colors = listOf(ElectricCyan, Color(0xFF7B61FF))
+            colors = listOf(SoftPeach, TerracottaAccent)
         )
         Column(
             modifier = Modifier
@@ -368,14 +427,14 @@ fun SignalInspectorSidebar(
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(TechSlateSurface, Color(0xFF0E1B26))
+                        colors = listOf(MutedSlateSurface, PlotDarkBg)
                     )
                 )
                 .border(1.2.dp, copilotBorderBrush, RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpenCopilot)
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .padding(horizontal = 10.dp, vertical = 7.dp)
                 .testTag("ask_copilot_preview_card"),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -386,15 +445,15 @@ fun SignalInspectorSidebar(
                     text = stringResource(R.string.label_ask_copilot),
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
+                    fontSize = 12.5.sp,
                     color = TextPrimary
                 )
                 Spacer(Modifier.width(5.dp))
                 Icon(
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = null,
-                    tint = AmberGold,
-                    modifier = Modifier.size(14.dp)
+                    tint = SoftPeach,
+                    modifier = Modifier.size(13.dp)
                 )
             }
 
@@ -405,16 +464,16 @@ fun SignalInspectorSidebar(
                 Box(
                     modifier = Modifier
                         .width(2.dp)
-                        .height(28.dp)
-                        .background(ElectricCyan)
+                        .height(24.dp)
+                        .background(TerracottaAccent)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(7.dp))
                 Text(
                     text = uiState.copilotPreviewSnippet,
                     fontFamily = InterFontFamily,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    color = TextPrimary.copy(alpha = 0.92f),
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    color = TextPrimary.copy(alpha = 0.90f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -423,23 +482,23 @@ fun SignalInspectorSidebar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
+                    .height(30.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(PillSurface)
+                    .background(WarmPillSurface)
                     .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
                     .clickable(onClick = onOpenCopilot)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = stringResource(R.string.placeholder_ask_copilot),
                     fontFamily = InterFontFamily,
-                    fontSize = 11.5.sp,
+                    fontSize = 11.sp,
                     color = TextSecondary
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -447,14 +506,14 @@ fun SignalInspectorSidebar(
                         contentDescription = stringResource(R.string.cd_voice_input),
                         tint = TextSecondary,
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(15.dp)
                             .clickable(onClick = onVoiceInputClick)
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(R.string.cd_send_prompt),
-                        tint = TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                        tint = SoftPeach,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -470,23 +529,22 @@ private fun InspectorMetricTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(PillSurface)
-            .border(1.dp, PillBorder, RoundedCornerShape(9.dp))
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(WarmPillSurface)
+            .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(
             text = label,
             style = TabularMonoStyle.copy(
-                fontSize = 9.5.sp,
+                fontSize = 8.5.sp,
                 color = TextSecondary
             )
         )
-        Spacer(Modifier.height(1.dp))
         Text(
             text = value,
             style = TabularMonoStyle.copy(
-                fontSize = 15.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             ),
@@ -505,8 +563,8 @@ private fun InspectorDemodSegment(
 ) {
     Box(
         modifier = modifier
-            .height(38.dp)
-            .background(if (selected) CyanGlow else Color.Transparent)
+            .height(32.dp)
+            .background(if (selected) PeachGlow else Color.Transparent)
             .clickable(onClick = onClick)
             .testTag(testTag),
         contentAlignment = Alignment.Center
@@ -514,9 +572,9 @@ private fun InspectorDemodSegment(
         Text(
             text = label,
             style = TabularMonoStyle.copy(
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) ElectricCyan else TextPrimary
+                color = if (selected) SoftPeach else TextPrimary
             )
         )
     }

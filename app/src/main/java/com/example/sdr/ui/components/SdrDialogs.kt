@@ -43,16 +43,16 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.sdr.model.BandPreset
 import com.example.sdr.model.HardwareMode
 import com.example.ui.theme.CardBorder
-import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.CharcoalBg
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LiveGreen
-import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.MutedSlateSurface
 import com.example.ui.theme.PillBorder
-import com.example.ui.theme.PillSurface
+import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.TabularMonoStyle
-import com.example.ui.theme.TechSlateSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmPillSurface
 import java.util.Locale
 
 @Composable
@@ -65,7 +65,7 @@ fun HardwareSelectorDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = TechSlateSurface,
+            color = MutedSlateSurface,
             modifier = Modifier
                 .fillMaxWidth()
                 .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
@@ -104,10 +104,10 @@ fun HardwareSelectorDialog(
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) PillSurface else ObsidianBg)
+                            .background(if (isSelected) WarmPillSurface else CharcoalBg)
                             .border(
                                 1.dp,
-                                if (isSelected) ElectricCyan else PillBorder,
+                                if (isSelected) SoftPeach else PillBorder,
                                 RoundedCornerShape(10.dp)
                             )
                             .clickable {
@@ -149,7 +149,7 @@ fun HardwareSelectorDialog(
                             Icon(
                                 imageVector = Icons.Filled.CheckCircle,
                                 contentDescription = "Active",
-                                tint = ElectricCyan,
+                                tint = SoftPeach,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -164,8 +164,8 @@ fun HardwareSelectorDialog(
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ElectricCyan,
-                        contentColor = ObsidianBg
+                        containerColor = SoftPeach,
+                        contentColor = CharcoalBg
                     ),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
@@ -204,7 +204,7 @@ fun BandAndTuneDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = TechSlateSurface,
+            color = MutedSlateSurface,
             modifier = Modifier
                 .fillMaxWidth(0.76f)
                 .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
@@ -264,10 +264,10 @@ fun BandAndTuneDialog(
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (isSelected) PillSurface else ObsidianBg)
+                                            .background(if (isSelected) WarmPillSurface else CharcoalBg)
                                             .border(
                                                 1.dp,
-                                                if (isSelected) ElectricCyan else PillBorder,
+                                                if (isSelected) SoftPeach else PillBorder,
                                                 RoundedCornerShape(10.dp)
                                             )
                                             .clickable {
@@ -283,7 +283,7 @@ fun BandAndTuneDialog(
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
-                                            color = if (isSelected) ElectricCyan else TextPrimary
+                                            color = if (isSelected) SoftPeach else TextPrimary
                                         )
                                         Text(
                                             text = String.format(
@@ -320,8 +320,8 @@ fun BandAndTuneDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(ObsidianBg)
-                                .border(1.dp, ElectricCyan, RoundedCornerShape(10.dp))
+                                .background(CharcoalBg)
+                                .border(1.dp, SoftPeach, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
@@ -329,7 +329,7 @@ fun BandAndTuneDialog(
                                 style = TabularMonoStyle.copy(
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = ElectricCyan
+                                    color = SoftPeach
                                 )
                             )
                         }
@@ -351,7 +351,7 @@ fun BandAndTuneDialog(
                                             .weight(1f)
                                             .height(40.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(PillSurface)
+                                            .background(WarmPillSurface)
                                             .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
                                             .clickable {
                                                 freqInput = when (key) {
@@ -393,8 +393,8 @@ fun BandAndTuneDialog(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ElectricCyan,
-                                contentColor = ObsidianBg
+                                containerColor = SoftPeach,
+                                contentColor = CharcoalBg
                             ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier

@@ -17,11 +17,11 @@ class WaterfallBuffer(
     private val colorLut = IntArray(256)
 
     init {
-        val bg = Color.rgb(6, 14, 30)
+        val bg = Color.rgb(19, 18, 20)
         pixels.fill(bg)
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
 
-        // Precompute 256-entry scientific thermal LUT matching dark navy -> cyan -> amber -> red
+        // Precompute 256-entry thermal LUT: warm charcoal floor -> plum/slate -> terracotta -> soft peach -> warm white
         for (i in 0..255) {
             val t = i / 255f
             val r: Int
@@ -30,27 +30,27 @@ class WaterfallBuffer(
             when {
                 t < 0.22f -> {
                     val u = t / 0.22f
-                    r = (6 + u * 8).roundToInt()
-                    g = (14 + u * 26).roundToInt()
-                    b = (30 + u * 82).roundToInt()
+                    r = (19 + u * 29).roundToInt()
+                    g = (18 + u * 16).roundToInt()
+                    b = (20 + u * 36).roundToInt()
                 }
                 t < 0.48f -> {
                     val u = (t - 0.22f) / 0.26f
-                    r = (14 - u * 14).roundToInt()
-                    g = (40 + u * 165).roundToInt()
-                    b = (112 + u * 143).roundToInt()
+                    r = (48 + u * 114).roundToInt()
+                    g = (34 + u * 44).roundToInt()
+                    b = (56 + u * 28).roundToInt()
                 }
-                t < 0.72f -> {
-                    val u = (t - 0.48f) / 0.24f
-                    r = (u * 255).roundToInt()
-                    g = (205 + u * 35).roundToInt()
-                    b = (255 - u * 215).roundToInt()
+                t < 0.74f -> {
+                    val u = (t - 0.48f) / 0.26f
+                    r = (162 + u * 93).roundToInt()
+                    g = (78 + u * 98).roundToInt()
+                    b = (84 + u * 40).roundToInt()
                 }
                 else -> {
-                    val u = (t - 0.72f) / 0.28f
+                    val u = (t - 0.74f) / 0.26f
                     r = 255
-                    g = (240 - u * 185).roundToInt()
-                    b = (40 - u * 10).roundToInt()
+                    g = (176 + u * 64).roundToInt()
+                    b = (124 + u * 106).roundToInt()
                 }
             }
             colorLut[i] = Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))

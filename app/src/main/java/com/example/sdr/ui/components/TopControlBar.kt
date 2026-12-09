@@ -41,19 +41,19 @@ import com.example.R
 import com.example.sdr.model.OperatingMode
 import com.example.sdr.ui.SdrUiState
 import com.example.ui.theme.AlertCrimson
-import com.example.ui.theme.AmberGold
-import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.CharcoalBg
 import com.example.ui.theme.GridLineColor
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LiveGreen
-import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.MutedSlateSurface
 import com.example.ui.theme.PillBorder
-import com.example.ui.theme.PillSurface
+import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.TabularMonoStyle
-import com.example.ui.theme.TechSlateSurface
+import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmPillSurface
 import java.util.Locale
 
 @Composable
@@ -65,12 +65,12 @@ fun TopControlBar(
     onGainChipClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxWidth().background(ObsidianBg)) {
+    Column(modifier = modifier.fillMaxWidth().background(CharcoalBg)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 12.dp, vertical = 5.dp),
+                .height(46.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -81,9 +81,9 @@ fun TopControlBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(PillSurface)
+                        .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
                         .clickable(onClick = onHardwareClick)
                         .padding(horizontal = 10.dp)
@@ -136,12 +136,12 @@ fun TopControlBar(
 
                 Row(
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(PillSurface)
+                        .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
                         .clickable(onClick = onBandsClick)
-                        .padding(start = 10.dp, end = 6.dp)
+                        .padding(start = 10.dp, end = 5.dp)
                         .testTag("bands_chip"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -158,7 +158,7 @@ fun TopControlBar(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(7.dp))
-                            .background(ElectricCyan)
+                            .background(SoftPeach)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -167,7 +167,7 @@ fun TopControlBar(
                             fontFamily = InterFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ObsidianBg
+                            color = CharcoalBg
                         )
                     }
                 }
@@ -176,10 +176,10 @@ fun TopControlBar(
             // Center Mode Segmented Switch: SWEEP | LOCK
             Row(
                 modifier = Modifier
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(TechSlateSurface)
-                    .border(1.dp, PillBorder, RoundedCornerShape(18.dp))
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(MutedSlateSurface)
+                    .border(1.dp, PillBorder, RoundedCornerShape(17.dp))
                     .padding(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -205,9 +205,9 @@ fun TopControlBar(
                 val isClip = uiState.signalMetrics.adcClipping
                 Row(
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(PillSurface)
+                        .background(WarmPillSurface)
                         .border(
                             1.dp,
                             if (isClip) AlertCrimson else PillBorder,
@@ -223,7 +223,7 @@ fun TopControlBar(
                             Text(
                                 text = "GAIN ",
                                 style = TabularMonoStyle.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary
                                 )
@@ -231,9 +231,9 @@ fun TopControlBar(
                             Text(
                                 text = "${uiState.gainDb.toInt()}dB",
                                 style = TabularMonoStyle.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = ElectricCyan
+                                    color = SoftPeach
                                 )
                             )
                         }
@@ -242,15 +242,15 @@ fun TopControlBar(
                                 modifier = Modifier
                                     .size(5.dp)
                                     .clip(CircleShape)
-                                    .background(if (isClip) AlertCrimson else AmberGold)
+                                    .background(if (isClip) AlertCrimson else TerracottaAccent)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = if (isClip) "ADC CLIP" else "ADC OK",
                                 style = TabularMonoStyle.copy(
-                                    fontSize = 8.5.sp,
+                                    fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isClip) AlertCrimson else AmberGold
+                                    color = if (isClip) AlertCrimson else TerracottaAccent
                                 )
                             )
                         }
@@ -260,7 +260,7 @@ fun TopControlBar(
                 Icon(
                     imageVector = Icons.Filled.Usb,
                     contentDescription = stringResource(R.string.cd_usb_status),
-                    tint = if (uiState.usbConnected) ElectricCyan else TextSecondary,
+                    tint = if (uiState.usbConnected) SoftPeach else TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
 
@@ -284,18 +284,18 @@ private fun OperatingModeSegment(
     testTag: String
 ) {
     val bgColor by animateColorAsState(
-        targetValue = if (selected) ElectricCyan else Color.Transparent,
+        targetValue = if (selected) SoftPeach else Color.Transparent,
         label = "modeSegmentBg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) ObsidianBg else TextSecondary,
+        targetValue = if (selected) CharcoalBg else TextSecondary,
         label = "modeSegmentText"
     )
 
     Box(
         modifier = Modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(bgColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp)

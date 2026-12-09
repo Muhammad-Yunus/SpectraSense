@@ -60,19 +60,19 @@ import com.example.R
 import com.example.sdr.ai.CopilotAction
 import com.example.sdr.ai.CopilotMessage
 import com.example.sdr.ui.SdrUiState
-import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CardBorder
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.CharcoalBg
 import com.example.ui.theme.InterFontFamily
-import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.MutedSlateSurface
+import com.example.ui.theme.PeachGlow
 import com.example.ui.theme.PillBorder
-import com.example.ui.theme.PillSurface
 import com.example.ui.theme.RecordCoral
+import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.TabularMonoStyle
-import com.example.ui.theme.TechSlateSurface
+import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmPillSurface
 import java.util.Locale
 
 @Composable
@@ -98,7 +98,7 @@ fun CopilotDrawerSidebar(
             .fillMaxSize()
             .imePadding()
             .clip(RoundedCornerShape(12.dp))
-            .background(TechSlateSurface)
+            .background(MutedSlateSurface)
             .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -116,7 +116,7 @@ fun CopilotDrawerSidebar(
                 Icon(
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = null,
-                    tint = AmberGold,
+                    tint = SoftPeach,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -133,8 +133,8 @@ fun CopilotDrawerSidebar(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(AmberGold.copy(alpha = 0.14f))
-                            .border(1.dp, AmberGold.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                            .background(TerracottaAccent.copy(alpha = 0.16f))
+                            .border(1.dp, TerracottaAccent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 3.dp)
                     ) {
                         Text(
@@ -142,7 +142,7 @@ fun CopilotDrawerSidebar(
                             style = TabularMonoStyle.copy(
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = AmberGold
+                                color = SoftPeach
                             )
                         )
                     }
@@ -174,7 +174,7 @@ fun CopilotDrawerSidebar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(PillSurface)
+                .background(WarmPillSurface)
                 .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
                 .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -243,7 +243,7 @@ fun CopilotDrawerSidebar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CircularProgressIndicator(
-                            color = ElectricCyan,
+                            color = SoftPeach,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(16.dp)
                         )
@@ -272,10 +272,10 @@ fun CopilotDrawerSidebar(
                         modifier = Modifier
                             .height(34.dp)
                             .clip(RoundedCornerShape(17.dp))
-                            .background(if (isPrimary) CyanGlow else PillSurface)
+                            .background(if (isPrimary) PeachGlow else WarmPillSurface)
                             .border(
                                 1.2.dp,
-                                if (isPrimary) ElectricCyan else PillBorder,
+                                if (isPrimary) SoftPeach else PillBorder,
                                 RoundedCornerShape(17.dp)
                             )
                             .clickable { onExecuteAction(action) }
@@ -297,7 +297,7 @@ fun CopilotDrawerSidebar(
                             style = TabularMonoStyle.copy(
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isPrimary) ElectricCyan else TextPrimary
+                                color = if (isPrimary) SoftPeach else TextPrimary
                             ),
                             maxLines = 1
                         )
@@ -312,7 +312,7 @@ fun CopilotDrawerSidebar(
                 .fillMaxWidth()
                 .height(42.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(PillSurface)
+                .background(WarmPillSurface)
                 .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
                 .padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -326,7 +326,7 @@ fun CopilotDrawerSidebar(
                     fontSize = 12.sp,
                     color = TextPrimary
                 ),
-                cursorBrush = SolidColor(ElectricCyan),
+                cursorBrush = SolidColor(SoftPeach),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(
                     onSend = {
@@ -379,7 +379,7 @@ fun CopilotDrawerSidebar(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = stringResource(R.string.cd_send_prompt),
-                    tint = ElectricCyan,
+                    tint = SoftPeach,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -398,10 +398,10 @@ private fun CopilotAnalysisCard(message: CopilotMessage) {
                 text = message.summaryText,
                 fontFamily = InterFontFamily,
                 fontSize = 11.5.sp,
-                color = ObsidianBg,
+                color = CharcoalBg,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(ElectricCyan)
+                    .background(SoftPeach)
                     .padding(horizontal = 10.dp, vertical = 7.dp)
             )
         }
@@ -410,7 +410,7 @@ private fun CopilotAnalysisCard(message: CopilotMessage) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(ObsidianBg)
+                .background(CharcoalBg)
                 .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -422,7 +422,7 @@ private fun CopilotAnalysisCard(message: CopilotMessage) {
                 Icon(
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = null,
-                    tint = ElectricCyan,
+                    tint = SoftPeach,
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
@@ -430,7 +430,7 @@ private fun CopilotAnalysisCard(message: CopilotMessage) {
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp,
-                    color = ElectricCyan
+                    color = SoftPeach
                 )
             }
 
@@ -456,7 +456,7 @@ private fun CopilotAnalysisCard(message: CopilotMessage) {
                     text = stringResource(R.string.notice_sample_ai),
                     style = TabularMonoStyle.copy(
                         fontSize = 9.5.sp,
-                        color = AmberGold
+                        color = TerracottaAccent
                     ),
                     modifier = Modifier.padding(top = 2.dp)
                 )
