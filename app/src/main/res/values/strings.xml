@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">SpectraSense</string>
+    <string name="mode_sweep">SWEEP</string>
+    <string name="mode_lock">LOCK</string>
+    <string name="label_bands">BANDS</string>
+    <string name="label_signal_inspector">SIGNAL INSPECTOR</string>
+    <string name="label_ask_copilot">Ask RF Copilot</string>
+    <string name="label_rf_copilot">RF Copilot</string>
+    <string name="placeholder_ask_copilot">Ask RF Copilot…</string>
+    <string name="placeholder_ask_signal">Ask about this signal…</string>
+    <string name="notice_sample_ai">Sample mode • Live Gemini requires Firebase</string>
+    <string name="cd_usb_status">USB hardware status</string>
+    <string name="cd_battery_status">Battery level</string>
+    <string name="cd_close_copilot">Close RF Copilot</string>
+    <string name="cd_voice_input">Voice input</string>
+    <string name="cd_send_prompt">Send prompt</string>
+    <string name="cd_gain_decrease">Decrease gain</string>
+    <string name="cd_gain_increase">Increase gain</string>
+</resources>

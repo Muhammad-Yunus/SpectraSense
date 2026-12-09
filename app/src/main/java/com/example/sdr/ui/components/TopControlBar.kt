@@ -1,0 +1,313 @@
+package com.example.sdr.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.sdr.model.OperatingMode
+import com.example.sdr.ui.SdrUiState
+import com.example.ui.theme.AlertCrimson
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.GridLineColor
+import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LiveGreen
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.PillBorder
+import com.example.ui.theme.PillSurface
+import com.example.ui.theme.TabularMonoStyle
+import com.example.ui.theme.TechSlateSurface
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import java.util.Locale
+
+@Composable
+fun TopControlBar(
+    uiState: SdrUiState,
+    onHardwareClick: () -> Unit,
+    onBandsClick: () -> Unit,
+    onModeSelected: (OperatingMode) -> Unit,
+    onGainChipClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth().background(ObsidianBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Left Group: Hardware Selector Chip + Frequency Span & BANDS pill
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PillSurface)
+                        .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onHardwareClick)
+                        .padding(horizontal = 10.dp)
+                        .testTag("hardware_selector_chip"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = uiState.hardwareStatusTag,
+                            style = TabularMonoStyle.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextPrimary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "Select SDR hardware",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (uiState.usbConnected) LiveGreen else TextMuted)
+                    )
+                }
+
+                val spanLabel = if (uiState.operatingMode == OperatingMode.SWEEP) {
+                    String.format(
+                        Locale.US,
+                        "%.1f - %.1f MHz",
+                        uiState.spanStartHz / 1_000_000.0,
+                        uiState.spanEndHz / 1_000_000.0
+                    )
+                } else {
+                    String.format(
+                        Locale.US,
+                        "%.3f MHz LOCK",
+                        uiState.cursorFreqHz / 1_000_000.0
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PillSurface)
+                        .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onBandsClick)
+                        .padding(start = 10.dp, end = 6.dp)
+                        .testTag("bands_chip"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = spanLabel,
+                        style = TabularMonoStyle.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimary
+                        ),
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(ElectricCyan)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.label_bands),
+                            fontFamily = InterFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ObsidianBg
+                        )
+                    }
+                }
+            }
+
+            // Center Mode Segmented Switch: SWEEP | LOCK
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(TechSlateSurface)
+                    .border(1.dp, PillBorder, RoundedCornerShape(18.dp))
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OperatingModeSegment(
+                    label = stringResource(R.string.mode_sweep),
+                    selected = uiState.operatingMode == OperatingMode.SWEEP,
+                    onClick = { onModeSelected(OperatingMode.SWEEP) },
+                    testTag = "mode_sweep_button"
+                )
+                OperatingModeSegment(
+                    label = stringResource(R.string.mode_lock),
+                    selected = uiState.operatingMode == OperatingMode.LOCK,
+                    onClick = { onModeSelected(OperatingMode.LOCK) },
+                    testTag = "mode_lock_button"
+                )
+            }
+
+            // Right Status: GAIN + ADC indicator + USB + Battery
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val isClip = uiState.signalMetrics.adcClipping
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PillSurface)
+                        .border(
+                            1.dp,
+                            if (isClip) AlertCrimson else PillBorder,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable(onClick = onGainChipClick)
+                        .padding(horizontal = 10.dp)
+                        .testTag("top_gain_pill"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "GAIN ",
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                            )
+                            Text(
+                                text = "${uiState.gainDb.toInt()}dB",
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ElectricCyan
+                                )
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isClip) AlertCrimson else AmberGold)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isClip) "ADC CLIP" else "ADC OK",
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isClip) AlertCrimson else AmberGold
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Icon(
+                    imageVector = Icons.Filled.Usb,
+                    contentDescription = stringResource(R.string.cd_usb_status),
+                    tint = if (uiState.usbConnected) ElectricCyan else TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+
+                Icon(
+                    imageVector = if (uiState.batteryLevelPct > 85) Icons.Filled.BatteryFull else Icons.Filled.BatteryStd,
+                    contentDescription = stringResource(R.string.cd_battery_status),
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = GridLineColor)
+    }
+}
+
+@Composable
+private fun OperatingModeSegment(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) ElectricCyan else Color.Transparent,
+        label = "modeSegmentBg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) ObsidianBg else TextSecondary,
+        label = "modeSegmentText"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(15.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontFamily = InterFontFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor
+        )
+    }
+}

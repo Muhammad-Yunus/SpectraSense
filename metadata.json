@@ -1,0 +1,6 @@
+{
+  "name": "SpectraSense",
+  "description": "Wideband RTL-SDR V3/V4 spectrum analyzer, automatic modulation classifier, and multimodal AI RF copilot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

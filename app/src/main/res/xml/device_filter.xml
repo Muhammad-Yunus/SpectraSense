@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Realtek RTL2832U / RTL-SDR Blog V3 (R820T2) & V4 (R828D) -->
+    <usb-device vendor-id="3034" product-id="10296" />
+    <usb-device vendor-id="3034" product-id="10290" />
+    <!-- Nooelec / Terratec / Generic RTL2832U variants -->
+    <usb-device vendor-id="3277" product-id="215" />
+    <usb-device vendor-id="7451" product-id="4356" />
+    <usb-device vendor-id="1112" product-id="2488" />
+</resources>
