@@ -68,8 +68,8 @@ data class SpectrumPlotState(
 }
 
 data class SdrUiState(
-    val hardwareMode: HardwareMode = HardwareMode.RTL_SDR_V4,
-    val hardwareStatusTag: String = "V4 • NO USB",
+    val hardwareMode: HardwareMode = HardwareMode.RTL_SDR_V3,
+    val hardwareStatusTag: String = "V3 • NO USB",
     val usbConnected: Boolean = false,
     val batteryLevelPct: Int = 100,
     val activeBand: BandPreset = BandPreset.ISM_433,
@@ -142,7 +142,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     init {
         usbDriver = UsbRtlSdrDriver(
             context = appContext,
-            preferredVariant = HardwareMode.RTL_SDR_V4
+            preferredVariant = HardwareMode.RTL_SDR_V3
         ) { connected, deviceName ->
             if (connected) {
                 syncDriverParams()
@@ -151,11 +151,12 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.demodMode != DemodMode.OFF) {
                     audioDemodulator.start()
                 }
+                val diag = usbDriver.tunerDiagnosticSummary(_uiState.value.cursorFreqHz)
                 _uiState.update {
                     it.copy(
                         usbConnected = true,
                         hardwareStatusTag = usbDriver.hardwareTag,
-                        statusBannerMessage = "Connected ${deviceName ?: "RTL-SDR USB"}"
+                        statusBannerMessage = diag ?: "Connected ${deviceName ?: "RTL-SDR USB"}"
                     )
                 }
             } else {
@@ -564,11 +565,12 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.demodMode != DemodMode.OFF) {
                     audioDemodulator.start()
                 }
+                val diag = usbDriver.tunerDiagnosticSummary(_uiState.value.cursorFreqHz)
                 _uiState.update {
                     it.copy(
-                        usbConnected = true,
                         hardwareStatusTag = usbDriver.hardwareTag,
-                        statusBannerMessage = "Connected RTL-SDR USB dongle"
+                        usbConnected = true,
+                        statusBannerMessage = diag ?: "Connected RTL-SDR USB dongle"
                     )
                 }
             }
@@ -609,12 +611,13 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.demodMode != DemodMode.OFF) {
                     audioDemodulator.start()
                 }
+                val diag = usbDriver.tunerDiagnosticSummary(_uiState.value.cursorFreqHz)
                 _uiState.update {
                     it.copy(
                         hardwareMode = mode,
                         usbConnected = true,
                         hardwareStatusTag = usbDriver.hardwareTag,
-                        statusBannerMessage = "Active hardware: ${mode.displayName}"
+                        statusBannerMessage = diag ?: "Active hardware: ${mode.displayName}"
                     )
                 }
             }

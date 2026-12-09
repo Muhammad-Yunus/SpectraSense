@@ -9,7 +9,7 @@ enum class HardwareMode(val shortLabel: String, val displayName: String, val sub
     RTL_SDR_V3(
         shortLabel = "V3",
         displayName = "RTL-SDR Blog V3 (R820T2)",
-        subtitle = "Direct Sampling Q-branch < 28.8 MHz"
+        subtitle = "R820T2 Quadrature 24–1766 MHz • Direct Q < 28.8 MHz"
     )
 }
 
