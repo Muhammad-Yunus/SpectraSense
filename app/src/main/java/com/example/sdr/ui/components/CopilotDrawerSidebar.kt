@@ -138,7 +138,7 @@ fun CopilotDrawerSidebar(
                             .padding(horizontal = 6.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "SAMPLE • FIREBASE REQ",
+                            text = "LOCAL DSP • GEMINI OFF",
                             style = TabularMonoStyle.copy(
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,

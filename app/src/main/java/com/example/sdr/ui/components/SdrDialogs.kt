@@ -304,16 +304,17 @@ fun BandAndTuneDialog(
                     }
 
                     // Right column: Quick-Tune Keypad (MHz)
+                    var invalidRangeError by remember { mutableStateOf(false) }
                     Column(
                         modifier = Modifier.weight(0.95f),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "DIRECT TUNE (MHz)",
+                            text = if (invalidRangeError) "VALID RANGE: 0.5 – 1766.0 MHz" else "DIRECT TUNE (MHz)",
                             style = TabularMonoStyle.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = TextSecondary
+                                color = if (invalidRangeError) com.example.ui.theme.AlertCrimson else TextSecondary
                             )
                         )
                         Box(
@@ -321,7 +322,11 @@ fun BandAndTuneDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(CharcoalBg)
-                                .border(1.dp, SoftPeach, RoundedCornerShape(10.dp))
+                                .border(
+                                    1.dp,
+                                    if (invalidRangeError) com.example.ui.theme.AlertCrimson else SoftPeach,
+                                    RoundedCornerShape(10.dp)
+                                )
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
@@ -354,6 +359,7 @@ fun BandAndTuneDialog(
                                             .background(WarmPillSurface)
                                             .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
                                             .clickable {
+                                                invalidRangeError = false
                                                 freqInput = when (key) {
                                                     "DEL" -> if (freqInput.isNotEmpty()) freqInput.dropLast(1) else ""
                                                     "." -> if ('.' in freqInput) freqInput else "$freqInput."
@@ -388,8 +394,11 @@ fun BandAndTuneDialog(
                             onClick = {
                                 val parsed = freqInput.toDoubleOrNull()
                                 if (parsed != null && parsed in 0.5..1766.0) {
+                                    invalidRangeError = false
                                     onTuneCustomMhz(parsed)
                                     onDismiss()
+                                } else {
+                                    invalidRangeError = true
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(

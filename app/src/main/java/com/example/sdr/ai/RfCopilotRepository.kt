@@ -58,10 +58,9 @@ interface RfCopilotRepository {
 }
 
 /**
- * Hardware-telemetry-only fallback repository used when Firebase AI Logic is disabled.
- * Never fabricates synthetic signal metrics: if no RTL-SDR USB stream is active,
- * it prompts the user to attach an RTL-SDR V3/V4 dongle; when streaming, it formats
- * real measured DSP values from FftProcessor and ModulationClassifier.
+ * Hardware-telemetry-only RF analyzer used when Firebase AI Logic is disabled.
+ * Answers user queries strictly from live measured RTL-SDR DSP telemetry (never fabricates
+ * synthetic RF data when disconnected).
  */
 class SampleRfCopilotRepository : RfCopilotRepository {
     override val isLiveGeminiEnabled: Boolean = false
@@ -78,7 +77,7 @@ class SampleRfCopilotRepository : RfCopilotRepository {
         val burstPart = if (telemetry.burstDurationMs > 1f) {
             "~${telemetry.burstDurationMs.toInt()}ms timing, "
         } else ""
-        return "[Sample] Detected ${telemetry.detectedModulation} at $mhz MHz " +
+        return "Live ${telemetry.detectedModulation} at $mhz MHz " +
             "(${burstPart}${obwKhz}kHz OBW, SNR +${telemetry.snrDb.toInt()} dB)."
     }
 
@@ -101,11 +100,13 @@ class SampleRfCopilotRepository : RfCopilotRepository {
             )
         }
 
+        val q = prompt.trim().lowercase(Locale.US)
         val mhzStr = String.format(Locale.US, "%.3f", telemetry.centerFreqHz / 1_000_000.0)
         val obwKhz = String.format(Locale.US, "%.1f", telemetry.obwHz / 1_000.0)
         val paprStr = String.format(Locale.US, "%.1f", telemetry.paprDb)
         val dutyStr = "${telemetry.dutyCyclePct.toInt()}%"
         val snrStr = "+${telemetry.snrDb.toInt()} dB"
+        val peakStr = "${telemetry.peakDbFs.toInt()} dBFS"
 
         val recommendedDemod = when {
             telemetry.detectedModulation.contains("OOK", ignoreCase = true) -> DemodMode.OOK
@@ -135,19 +136,39 @@ class SampleRfCopilotRepository : RfCopilotRepository {
             "Continuous envelope ($obwKhz kHz OBW)"
         }
 
-        val suggestedGain = if (telemetry.adcClipping) {
-            (telemetry.gainDb - 6f).coerceAtLeast(8f)
-        } else {
-            24f
+        val suggestedGain = when {
+            telemetry.adcClipping -> (telemetry.gainDb - 6f).coerceAtLeast(8f)
+            telemetry.snrDb < 8f && telemetry.gainDb < 38f -> (telemetry.gainDb + 6f).coerceAtMost(44f)
+            else -> 24f
         }
 
         val cropNote = waterfallCrop?.let { " (waterfall ${it.width}x${it.height}px)" } ?: ""
+
+        val summaryText = when {
+            q.contains("gain") || q.contains("clip") || q.contains("overload") -> {
+                if (telemetry.adcClipping) {
+                    "ADC saturation detected at ${telemetry.gainDb.toInt()} dB gain ($peakStr peak). Lower RF gain to ${suggestedGain.toInt()} dB to prevent 8-bit intermodulation distortion."
+                } else {
+                    "Current RF gain is ${telemetry.gainDb.toInt()} dB with no ADC clipping ($peakStr peak, SNR $snrStr). Headroom is healthy."
+                }
+            }
+            q.contains("snr") || q.contains("noise") || q.contains("obw") || q.contains("bandwidth") -> {
+                "Measured 99% OBW at $mhzStr MHz is $obwKhz kHz with $snrStr SNR, $paprStr dB PAPR, and $peakStr peak level (${telemetry.operatingMode} mode)."
+            }
+            q.contains("decode") || q.contains("demod") || q.contains("protocol") || q.contains("mod") -> {
+                "Classified as ${telemetry.detectedModulation} (${telemetry.confidencePct}% confidence) in $bandContext. Lock & demodulate ${recommendedDemod.label} or save raw .cu8 IQ for offline inspection."
+            }
+            else -> {
+                "Live RTL-SDR USB telemetry at $mhzStr MHz (${telemetry.hardwareMode}): ${telemetry.detectedModulation}, SNR $snrStr, OBW $obwKhz kHz."
+            }
+        }
+
         val sections = CopilotStructuredSection(
             protocol = bandContext,
             modulation = "${telemetry.detectedModulation}, ~${telemetry.confidencePct}% measured confidence",
             packetTiming = timingStr,
             symbolRateEstimate = symStr,
-            signalQuality = "SNR $snrStr, PAPR $paprStr dB, Duty Cycle $dutyStr" +
+            signalQuality = "SNR $snrStr, PAPR $paprStr dB, Duty $dutyStr, Peak $peakStr" +
                 if (telemetry.adcClipping) " • ADC CLIPPING" else "",
             recommendation = "Measured live RTL-SDR USB signal at $mhzStr MHz$cropNote. " +
                 "Lock & demodulate ${recommendedDemod.label} or capture raw .cu8 IQ."
@@ -156,8 +177,8 @@ class SampleRfCopilotRepository : RfCopilotRepository {
         return CopilotMessage(
             id = System.currentTimeMillis(),
             isUser = false,
-            timestampLabel = "Live Telemetry",
-            summaryText = "[Sample Preview] Live RTL-SDR USB telemetry at $mhzStr MHz:",
+            timestampLabel = "Live DSP",
+            summaryText = summaryText,
             sections = sections,
             actions = listOf(
                 CopilotAction.LockAndDemod(

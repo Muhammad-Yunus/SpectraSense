@@ -261,7 +261,9 @@ fun TopControlBar(
                     imageVector = Icons.Filled.Usb,
                     contentDescription = stringResource(R.string.cd_usb_status),
                     tint = if (uiState.usbConnected) SoftPeach else TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable(onClick = onHardwareClick)
                 )
 
                 Icon(

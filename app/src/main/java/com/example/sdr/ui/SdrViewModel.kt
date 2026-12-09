@@ -12,6 +12,7 @@ import com.example.sdr.ai.CopilotAction
 import com.example.sdr.ai.CopilotMessage
 import com.example.sdr.ai.RfCopilotRepository
 import com.example.sdr.ai.SampleRfCopilotRepository
+import com.example.sdr.driver.UsbConnectResult
 import com.example.sdr.driver.UsbRtlSdrDriver
 import com.example.sdr.dsp.AudioDemodulator
 import com.example.sdr.dsp.FftProcessor
@@ -145,6 +146,9 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                 syncDriverParams()
                 baselineCaptured = false
                 waterfallBuffer.clear()
+                if (_uiState.value.demodMode != DemodMode.OFF) {
+                    audioDemodulator.start()
+                }
                 _uiState.update {
                     it.copy(
                         usbConnected = true,
@@ -156,12 +160,16 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                 if (iqRecorder.isRecording) {
                     iqRecorder.stopRecording()
                 }
+                audioDemodulator.stop()
                 resetToDisconnectedState("RTL-SDR USB detached")
             }
         }
         usbDriver.registerUsbReceiver()
         if (usbDriver.open()) {
             syncDriverParams()
+            if (_uiState.value.demodMode != DemodMode.OFF) {
+                audioDemodulator.start()
+            }
             _uiState.update {
                 it.copy(
                     usbConnected = true,
@@ -177,7 +185,6 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        audioDemodulator.start()
         startBatteryMonitor()
         startDspLoop()
     }
@@ -234,13 +241,22 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startDspLoop() {
         dspJob = viewModelScope.launch(Dispatchers.Default) {
+            var consecutiveReadErrors = 0
             while (isActive) {
                 if (!usbDriver.isHardwareConnected) {
-                    delay(250L)
+                    consecutiveReadErrors = 0
+                    delay(200L)
                     continue
                 }
 
                 val ui = _uiState.value
+                val expectedTag = usbDriver.hardwareTag
+                if (!ui.usbConnected || ui.hardwareStatusTag != expectedTag) {
+                    _uiState.update {
+                        it.copy(usbConnected = true, hardwareStatusTag = expectedTag)
+                    }
+                }
+
                 val spanStart = ui.spanStartHz
                 val spanEnd = ui.spanEndHz
                 val totalSpan = (spanEnd - spanStart).coerceAtLeast(SAMPLE_RATE_HZ.toLong())
@@ -256,6 +272,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                     usbDriver.setCenterFrequencyHz(cursorFreq)
                     val read = usbDriver.readIqSamples(iqBuffer)
                     if (read >= FFT_BINS * 2) {
+                        consecutiveReadErrors = 0
                         receivedAnySamples = true
                         fftProcessor.processFrame(iqBuffer, 0, fftOutput)
                         frameClipped = fftProcessor.lastFrameClipped
@@ -275,9 +292,17 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         publishSpectrumFrame(lockStart, lockEnd, ui)
-                    } else if (read < 0) {
-                        usbDriver.close()
-                        resetToDisconnectedState("USB bulk transfer interrupted")
+                    } else if (read <= 0) {
+                        consecutiveReadErrors++
+                        if (consecutiveReadErrors == 3) {
+                            usbDriver.recoverBulkEndpoint()
+                        } else if (consecutiveReadErrors >= 6 || !usbDriver.isAttachedDeviceStillPresent()) {
+                            usbDriver.close()
+                            resetToDisconnectedState("USB bulk transfer interrupted")
+                            consecutiveReadErrors = 0
+                        } else {
+                            delay(25L)
+                        }
                     }
                 } else {
                     val hopCount = ((totalSpan + USABLE_HOP_BW_HZ - 1L) / USABLE_HOP_BW_HZ)
@@ -293,6 +318,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         usbDriver.setCenterFrequencyHz(hopCenterHz)
                         val read = usbDriver.readIqSamples(iqBuffer)
                         if (read >= FFT_BINS * 2) {
+                            consecutiveReadErrors = 0
                             receivedAnySamples = true
                             fftProcessor.processFrame(iqBuffer, 0, fftOutput)
                             if (fftProcessor.lastFrameClipped) frameClipped = true
@@ -322,9 +348,17 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                                     it.copy(recordingState = it.recordingState.copy(bytesWritten = totalBytes))
                                 }
                             }
-                        } else if (read < 0) {
-                            usbDriver.close()
-                            resetToDisconnectedState("USB bulk transfer interrupted")
+                        } else if (read <= 0) {
+                            consecutiveReadErrors++
+                            if (consecutiveReadErrors == 3) {
+                                usbDriver.recoverBulkEndpoint()
+                            } else if (consecutiveReadErrors >= 6 || !usbDriver.isAttachedDeviceStillPresent()) {
+                                usbDriver.close()
+                                resetToDisconnectedState("USB bulk transfer interrupted")
+                                consecutiveReadErrors = 0
+                            } else {
+                                delay(25L)
+                            }
                             break
                         }
                     }
@@ -459,57 +493,110 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun scanAndConnectUsb() {
-        val device = usbDriver.findAttachedDevice()
-        if (device == null) {
-            _uiState.update {
-                it.copy(
-                    usbConnected = false,
-                    hardwareStatusTag = usbDriver.hardwareTag,
-                    statusBannerMessage = "No RTL-SDR USB dongle detected on OTG"
-                )
+        when (usbDriver.requestOrOpenDetailed()) {
+            UsbConnectResult.CONNECTED -> {
+                syncDriverParams()
+                if (_uiState.value.demodMode != DemodMode.OFF) {
+                    audioDemodulator.start()
+                }
+                _uiState.update {
+                    it.copy(
+                        usbConnected = true,
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "Connected RTL-SDR USB dongle"
+                    )
+                }
             }
-            return
-        }
-        val opened = usbDriver.requestOrOpen(device)
-        if (opened) {
-            syncDriverParams()
-            _uiState.update {
-                it.copy(
-                    usbConnected = true,
-                    hardwareStatusTag = usbDriver.hardwareTag,
-                    statusBannerMessage = "Connected ${device.productName ?: "RTL-SDR USB"}"
-                )
+            UsbConnectResult.PERMISSION_REQUESTED -> {
+                _uiState.update {
+                    it.copy(
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "Grant USB OTG permission in system dialog"
+                    )
+                }
+            }
+            UsbConnectResult.NO_DEVICE -> {
+                _uiState.update {
+                    it.copy(
+                        usbConnected = false,
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "No RTL-SDR USB dongle detected on OTG"
+                    )
+                }
+            }
+            UsbConnectResult.OPEN_FAILED -> {
+                _uiState.update {
+                    it.copy(
+                        usbConnected = false,
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "Failed to initialize RTL2832U USB device"
+                    )
+                }
             }
         }
     }
 
     fun selectHardwareMode(mode: HardwareMode) {
         usbDriver.setPreferredVariant(mode)
-        val opened = usbDriver.open()
-        if (opened) {
-            syncDriverParams()
-            _uiState.update {
-                it.copy(
-                    hardwareMode = mode,
-                    usbConnected = true,
-                    hardwareStatusTag = usbDriver.hardwareTag,
-                    statusBannerMessage = "Active hardware: ${mode.displayName}"
-                )
+        when (usbDriver.requestOrOpenDetailed()) {
+            UsbConnectResult.CONNECTED -> {
+                syncDriverParams()
+                if (_uiState.value.demodMode != DemodMode.OFF) {
+                    audioDemodulator.start()
+                }
+                _uiState.update {
+                    it.copy(
+                        hardwareMode = mode,
+                        usbConnected = true,
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "Active hardware: ${mode.displayName}"
+                    )
+                }
             }
-        } else {
-            _uiState.update {
-                it.copy(
-                    hardwareMode = mode,
-                    usbConnected = false,
-                    hardwareStatusTag = usbDriver.hardwareTag,
-                    statusBannerMessage = "Attach RTL-SDR USB dongle via OTG"
-                )
+            UsbConnectResult.PERMISSION_REQUESTED -> {
+                _uiState.update {
+                    it.copy(
+                        hardwareMode = mode,
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "Grant USB OTG permission to use ${mode.shortLabel}"
+                    )
+                }
+            }
+            UsbConnectResult.NO_DEVICE -> {
+                _uiState.update {
+                    it.copy(
+                        hardwareMode = mode,
+                        usbConnected = false,
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "No RTL-SDR USB dongle detected on OTG"
+                    )
+                }
+            }
+            UsbConnectResult.OPEN_FAILED -> {
+                _uiState.update {
+                    it.copy(
+                        hardwareMode = mode,
+                        usbConnected = false,
+                        hardwareStatusTag = usbDriver.hardwareTag,
+                        statusBannerMessage = "Failed to open ${mode.displayName} over USB"
+                    )
+                }
             }
         }
     }
 
     fun setOperatingMode(mode: OperatingMode) {
+        val ui = _uiState.value
         _uiState.update { it.copy(operatingMode = mode) }
+        val newStart = if (mode == OperatingMode.LOCK) {
+            (ui.cursorFreqHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
+        } else {
+            ui.spanStartHz
+        }
+        val newEnd = if (mode == OperatingMode.LOCK) newStart + SAMPLE_RATE_HZ else ui.spanEndHz
+        _spectrumState.update {
+            it.copy(spanStartHz = newStart, spanEndHz = newEnd)
+        }
         waterfallBuffer.clear()
         resetPeakHold()
     }
@@ -578,6 +665,11 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     fun setDemodMode(mode: DemodMode) {
         val next = if (_uiState.value.demodMode == mode) DemodMode.OFF else mode
         audioDemodulator.mode = next
+        if (next == DemodMode.OFF) {
+            audioDemodulator.stop()
+        } else if (usbDriver.isHardwareConnected) {
+            audioDemodulator.start()
+        }
         _uiState.update { it.copy(demodMode = next) }
     }
 
@@ -732,15 +824,26 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     fun executeCopilotAction(action: CopilotAction) {
         when (action) {
             is CopilotAction.LockAndDemod -> {
+                val lockStart = (action.freqHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
+                val lockEnd = lockStart + SAMPLE_RATE_HZ
                 _uiState.update {
                     it.copy(
                         operatingMode = OperatingMode.LOCK,
                         cursorFreqHz = action.freqHz,
                         demodMode = action.demodMode,
-                        statusBannerMessage = "Locked ${String.format("%.3f MHz", action.freqHz / 1_000_000.0)} • ${action.demodMode.label}"
+                        statusBannerMessage = "Locked ${String.format(java.util.Locale.US, "%.3f MHz", action.freqHz / 1_000_000.0)} • ${action.demodMode.label}"
                     )
                 }
+                _spectrumState.update {
+                    it.copy(spanStartHz = lockStart, spanEndHz = lockEnd)
+                }
                 audioDemodulator.mode = action.demodMode
+                if (action.demodMode != DemodMode.OFF && usbDriver.isHardwareConnected) {
+                    audioDemodulator.start()
+                }
+                if (usbDriver.isHardwareConnected) {
+                    usbDriver.setCenterFrequencyHz(action.freqHz)
+                }
             }
             is CopilotAction.SetGain -> {
                 setGainDb(action.gainDb)

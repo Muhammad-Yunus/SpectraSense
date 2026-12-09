@@ -14,12 +14,23 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.util.Log
 import com.example.sdr.model.HardwareMode
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+enum class UsbConnectResult {
+    CONNECTED,
+    PERMISSION_REQUESTED,
+    NO_DEVICE,
+    OPEN_FAILED
+}
 
 /**
  * Production Android USB Host bulk-transfer driver for RTL2832U (0x0bda:0x2838 / 0x2832)
  * supporting RTL-SDR Blog V3 (R820T2 + Q-branch Direct Sampling < 28.8 MHz) and
  * RTL-SDR Blog V4 (R828D + HF upconverter LO offset + GPIO band switching).
+ *
+ * Maintains a 27-byte R82xx shadow register cache (0x05..0x1F) per librtlsdr hardware specs
+ * because R820T2/R828D I2C read bytes 0x00..0x04 are status-only registers.
  */
 class UsbRtlSdrDriver(
     private val context: Context,
@@ -36,11 +47,10 @@ class UsbRtlSdrDriver(
 
         private const val USB_OUT = 0x40
         private const val USB_IN = 0xC0
-        private const val CTRL_TIMEOUT_MS = 350
-        private const val BULK_TIMEOUT_MS = 600
+        private const val CTRL_TIMEOUT_MS = 400
+        private const val BULK_TIMEOUT_MS = 1000
 
         // RTL2832U register blocks
-        private const val BLOCK_DEMOD = 0
         private const val BLOCK_USB = 1
         private const val BLOCK_SYS = 2
         private const val BLOCK_IIC = 6
@@ -60,6 +70,7 @@ class UsbRtlSdrDriver(
         // Tuner I2C 8-bit addresses
         private const val R820T_I2C_ADDR = 0x34
         private const val R828D_I2C_ADDR = 0x74
+        private const val R82XX_REG_START = 0x05
         private const val RTL_XTAL_HZ = 28_800_000L
         private const val HF_BOUNDARY_HZ = 28_800_000L
         private const val IF_FREQ_HZ = 3_570_000L
@@ -70,13 +81,26 @@ class UsbRtlSdrDriver(
             101, 156, 215, 273, 327, 372, 404, 421
         )
 
-        // R82xx 29-step manual gain table (dB)
+        // R82xx 29-step manual gain table (dB) with matching LNA & Mixer register indices
         private val R82XX_GAINS_DB = floatArrayOf(
             0.0f, 0.9f, 1.4f, 2.7f, 3.7f, 7.7f, 8.7f, 12.5f, 14.4f, 15.7f,
             16.6f, 19.7f, 20.7f, 22.9f, 25.4f, 28.0f, 29.7f, 32.8f, 33.8f, 36.4f,
             37.2f, 38.6f, 40.2f, 42.1f, 43.4f, 43.9f, 44.5f, 48.0f, 49.6f
         )
 
+        private val R82XX_LNA_INDEX = intArrayOf(
+            0, 1, 1, 2, 2, 3, 4, 5, 5, 6,
+            6, 7, 7, 8, 9, 10, 10, 11, 12, 12,
+            13, 13, 14, 14, 14, 15, 15, 15, 15
+        )
+
+        private val R82XX_MIXER_INDEX = intArrayOf(
+            0, 0, 1, 1, 2, 3, 3, 4, 5, 5,
+            6, 7, 8, 8, 9, 10, 11, 11, 12, 13,
+            13, 14, 14, 14, 15, 15, 15, 15, 15
+        )
+
+        // R82xx default shadow registers for 0x05..0x1F (27 bytes)
         private val R82XX_INIT_REGS = intArrayOf(
             0x83, 0x32, 0x75, 0xC0, 0x40, 0xD6, 0x6C, 0xF5,
             0x63, 0x75, 0x68, 0x6C, 0x83, 0x80, 0x00, 0x0F,
@@ -96,20 +120,26 @@ class UsbRtlSdrDriver(
 
     @Volatile
     private var connection: UsbDeviceConnection? = null
+    @Volatile
+    private var hardwareReady: Boolean = false
     private var usbInterface: UsbInterface? = null
     private var bulkInEndpoint: UsbEndpoint? = null
     private var activeDevice: UsbDevice? = null
 
+    private val r82xxRegs = IntArray(R82XX_INIT_REGS.size)
+
     private var currentSampleRateHz: Int = 2_400_000
     private var currentCenterFreqHz: Long = 433_920_000L
+    private var lastAppliedFreqHz: Long = -1L
     private var currentGainDb: Float = 28.0f
-    private var directSamplingActive: Boolean = false
+    private var lastAppliedGainIndex: Int = -1
+    private var directSamplingActive: Boolean? = null
     private var receiverRegistered: Boolean = false
     private var tunerI2cAddr: Int =
         if (preferredVariant == HardwareMode.RTL_SDR_V4) R828D_I2C_ADDR else R820T_I2C_ADDR
 
     override val isHardwareConnected: Boolean
-        get() = connection != null && bulkInEndpoint != null
+        get() = hardwareReady && connection != null && bulkInEndpoint != null
 
     override val hardwareTag: String
         get() {
@@ -139,19 +169,22 @@ class UsbRtlSdrDriver(
             when (intent.action) {
                 ACTION_USB_PERMISSION -> {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                    if (granted && device != null && isSupportedDevice(device)) {
-                        if (openDevice(device)) {
-                            onUsbStateChanged(true, device.productName ?: "RTL-SDR")
+                    val target = device ?: findAttachedDevice()
+                    if (granted && target != null && isSupportedDevice(target)) {
+                        if (openDevice(target)) {
+                            onUsbStateChanged(true, target.productName ?: "RTL-SDR")
+                        } else {
+                            onUsbStateChanged(false, null)
                         }
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                     if (device != null && isSupportedDevice(device)) {
-                        requestOrOpen(device)
+                        requestOrOpenDetailed(device)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    if (device != null && device.deviceId == activeDevice?.deviceId) {
+                    if (device != null && (activeDevice == null || device.deviceId == activeDevice?.deviceId)) {
                         close()
                         onUsbStateChanged(false, null)
                     }
@@ -167,8 +200,10 @@ class UsbRtlSdrDriver(
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
+        // RECEIVER_EXPORTED is required on Android 13+/14+ so PendingIntent USB permission
+        // broadcasts dispatched by Android SystemUI reach this receiver.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            context.registerReceiver(usbReceiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             context.registerReceiver(usbReceiver, filter)
@@ -189,15 +224,16 @@ class UsbRtlSdrDriver(
         return usbManager?.deviceList?.values?.firstOrNull { isSupportedDevice(it) }
     }
 
-    fun requestOrOpen(device: UsbDevice? = findAttachedDevice()): Boolean {
-        val manager = usbManager ?: return false
-        val target = device ?: return false
+    fun requestOrOpenDetailed(device: UsbDevice? = findAttachedDevice()): UsbConnectResult {
+        val manager = usbManager ?: return UsbConnectResult.NO_DEVICE
+        val target = device ?: return UsbConnectResult.NO_DEVICE
         if (manager.hasPermission(target)) {
-            val opened = openDevice(target)
-            if (opened) {
+            return if (openDevice(target)) {
                 onUsbStateChanged(true, target.productName ?: "RTL-SDR")
+                UsbConnectResult.CONNECTED
+            } else {
+                UsbConnectResult.OPEN_FAILED
             }
-            return opened
         }
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -211,7 +247,7 @@ class UsbRtlSdrDriver(
             flags
         )
         manager.requestPermission(target, permissionIntent)
-        return false
+        return UsbConnectResult.PERMISSION_REQUESTED
     }
 
     override fun open(): Boolean {
@@ -219,7 +255,7 @@ class UsbRtlSdrDriver(
         return if (usbManager?.hasPermission(device) == true) {
             openDevice(device)
         } else {
-            requestOrOpen(device)
+            requestOrOpenDetailed(device)
             false
         }
     }
@@ -254,19 +290,24 @@ class UsbRtlSdrDriver(
             return false
         }
 
+        hardwareReady = false
         activeDevice = device
         usbInterface = intf
         bulkInEndpoint = epIn
         connection = conn
+        lastAppliedFreqHz = -1L
+        lastAppliedGainIndex = -1
+        directSamplingActive = null
 
         return try {
             initBaseband()
             tunerI2cAddr = detectTunerI2cAddress()
             initR82xxTuner()
-            setSampleRateHz(currentSampleRateHz)
-            setGainDb(currentGainDb)
-            setCenterFrequencyHz(currentCenterFreqHz)
+            applySampleRateInternal(currentSampleRateHz)
+            applyGainInternal(currentGainDb)
+            applyCenterFreqInternal(currentCenterFreqHz)
             resetBulkBuffer()
+            hardwareReady = true
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize RTL2832U over USB", e)
@@ -277,6 +318,7 @@ class UsbRtlSdrDriver(
 
     @Synchronized
     override fun close() {
+        hardwareReady = false
         val conn = connection
         val intf = usbInterface
         if (conn != null && intf != null) {
@@ -294,38 +336,55 @@ class UsbRtlSdrDriver(
         usbInterface = null
         bulkInEndpoint = null
         activeDevice = null
+        lastAppliedFreqHz = -1L
+        lastAppliedGainIndex = -1
+        directSamplingActive = null
     }
 
+    @Synchronized
     override fun setCenterFrequencyHz(freqHz: Long) {
         currentCenterFreqHz = freqHz
-        if (!isHardwareConnected) return
+        if (connection == null) return
+        if (freqHz == lastAppliedFreqHz) return
+        applyCenterFreqInternal(freqHz)
+    }
 
+    private fun applyCenterFreqInternal(freqHz: Long) {
         val isHf = freqHz < HF_BOUNDARY_HZ
         if (tunerI2cAddr == R828D_I2C_ADDR) {
             // RTL-SDR Blog V4: R828D + +28.8 MHz HF upconverter + GPIO band switching
-            setDirectSampling(false)
+            applyDirectSamplingInternal(false)
             setIfFreq(IF_FREQ_HZ)
             setV4GpioForBand(freqHz)
             val tunedRf = if (isHf) freqHz + RTL_XTAL_HZ else freqHz
+            setR82xxMux(tunedRf)
             tuneR82xxPll(tunedRf)
         } else {
             // RTL-SDR Blog V3: R820T2 + automatic Q-branch direct sampling < 28.8 MHz
             if (isHf) {
-                setDirectSampling(true)
+                applyDirectSamplingInternal(true)
                 setIfFreq(0L)
                 tuneDirectSamplingNco(freqHz)
             } else {
-                setDirectSampling(false)
+                applyDirectSamplingInternal(false)
                 setIfFreq(IF_FREQ_HZ)
+                setR82xxMux(freqHz)
                 tuneR82xxPll(freqHz)
             }
         }
+        lastAppliedFreqHz = freqHz
     }
 
+    @Synchronized
     override fun setSampleRateHz(rateHz: Int) {
         currentSampleRateHz = rateHz.coerceIn(225_001, 3_200_000)
-        if (!isHardwareConnected) return
-        val rsampRatio = ((RTL_XTAL_HZ shl 22) / currentSampleRateHz.toLong()) and 0x0FFFFFFCL
+        if (connection == null) return
+        applySampleRateInternal(currentSampleRateHz)
+        resetBulkBuffer()
+    }
+
+    private fun applySampleRateInternal(rateHz: Int) {
+        val rsampRatio = ((RTL_XTAL_HZ shl 22) / rateHz.toLong()) and 0x0FFFFFFCL
         val realRate = ((RTL_XTAL_HZ shl 22) / rsampRatio).toInt()
         currentSampleRateHz = realRate
 
@@ -333,29 +392,52 @@ class UsbRtlSdrDriver(
         demodWriteReg(1, 0xA1, (rsampRatio and 0xFFFF).toInt(), 2)
         demodWriteReg(1, 0x01, 0x14, 1)
         demodWriteReg(1, 0x01, 0x10, 1)
-        resetBulkBuffer()
     }
 
+    @Synchronized
     override fun setGainDb(gainDb: Float) {
         currentGainDb = gainDb.coerceIn(0f, 49.6f)
-        if (!isHardwareConnected) return
-        val snapped = R82XX_GAINS_DB.minByOrNull { kotlin.math.abs(it - currentGainDb) } ?: 28.0f
-        val index = R82XX_GAINS_DB.indexOfFirst { it == snapped }.coerceAtLeast(0)
-        val lnaIndex = (index / 2).coerceIn(0, 15)
-        val mixerIndex = ((index + 1) / 2).coerceIn(0, 15)
+        if (connection == null) return
+        applyGainInternal(currentGainDb)
+    }
+
+    private fun applyGainInternal(gainDb: Float) {
+        var bestIdx = 0
+        var bestDiff = Float.MAX_VALUE
+        for (i in R82XX_GAINS_DB.indices) {
+            val d = abs(R82XX_GAINS_DB[i] - gainDb)
+            if (d < bestDiff) {
+                bestDiff = d
+                bestIdx = i
+            }
+        }
+        if (bestIdx == lastAppliedGainIndex) return
+        lastAppliedGainIndex = bestIdx
+
+        val lnaIndex = R82XX_LNA_INDEX[bestIdx]
+        val mixerIndex = R82XX_MIXER_INDEX[bestIdx]
 
         setI2cRepeater(true)
-        i2cWriteMasked(tunerI2cAddr, 0x05, 0x00, 0x10)
-        i2cWriteMasked(tunerI2cAddr, 0x07, 0x00, 0x10)
-        i2cWriteMasked(tunerI2cAddr, 0x05, lnaIndex, 0x0F)
-        i2cWriteMasked(tunerI2cAddr, 0x07, mixerIndex, 0x0F)
-        i2cWriteMasked(tunerI2cAddr, 0x0C, 0x0B, 0x0F)
+        // Enable manual LNA (0x05 bit 4 = 1) & manual Mixer (0x07 bit 4 = 0)
+        r82xxWriteMasked(0x05, 0x10 or lnaIndex, 0x1F)
+        r82xxWriteMasked(0x07, mixerIndex, 0x1F)
+        // Constant VGA gain step (16.3 dB) per librtlsdr manual gain curve
+        r82xxWriteMasked(0x0C, 0x08, 0x9F)
         setI2cRepeater(false)
     }
 
+    @Synchronized
     override fun setDirectSampling(enabled: Boolean) {
+        if (connection == null) {
+            directSamplingActive = enabled
+            return
+        }
+        applyDirectSamplingInternal(enabled)
+    }
+
+    private fun applyDirectSamplingInternal(enabled: Boolean) {
+        if (directSamplingActive == enabled) return
         directSamplingActive = enabled
-        if (!isHardwareConnected) return
         if (enabled) {
             // Enable Q-branch direct sampling on RTL2832U ADC
             demodWriteReg(0, 0x19, 0x02, 1)
@@ -366,7 +448,17 @@ class UsbRtlSdrDriver(
         }
     }
 
+    @Synchronized
+    fun recoverBulkEndpoint() {
+        if (connection != null) {
+            resetBulkBuffer()
+        }
+    }
+
+    fun isAttachedDeviceStillPresent(): Boolean = findAttachedDevice() != null
+
     override fun readIqSamples(buffer: ByteArray): Int {
+        if (!hardwareReady) return 0
         val conn = connection ?: return -1
         val ep = bulkInEndpoint ?: return -1
         val transferred = conn.bulkTransfer(ep, buffer, buffer.size, BULK_TIMEOUT_MS)
@@ -446,30 +538,79 @@ class UsbRtlSdrDriver(
     }
 
     private fun initR82xxTuner() {
+        System.arraycopy(R82XX_INIT_REGS, 0, r82xxRegs, 0, R82XX_INIT_REGS.size)
         setI2cRepeater(true)
-        for (i in R82XX_INIT_REGS.indices) {
-            i2cWriteReg(tunerI2cAddr, 0x05 + i, R82XX_INIT_REGS[i])
+        for (i in r82xxRegs.indices) {
+            i2cWriteReg(tunerI2cAddr, R82XX_REG_START + i, r82xxRegs[i])
         }
-        // Set standard 3.57 MHz IF filter bandwidth
-        i2cWriteMasked(tunerI2cAddr, 0x0A, 0x0B, 0x0F)
-        i2cWriteMasked(tunerI2cAddr, 0x0B, 0x6B, 0xFF)
+        // Set standard 3.57 MHz IF filter bandwidth via shadow cache
+        r82xxWriteMasked(0x0A, 0x0B, 0x0F)
+        r82xxWriteMasked(0x0B, 0x6B, 0xFF)
+        // Enable V4 cable/HF RF switch on R828D (reg 0x06) when appropriate
+        r82xxWriteMasked(0x06, 0x32, 0xFF)
+        setI2cRepeater(false)
+    }
+
+    private fun setR82xxMux(rfFreqHz: Long) {
+        val mhz = rfFreqHz / 1_000_000.0
+        val openD: Int
+        val rfMuxPoly: Int
+        val tfBand: Int
+        val xtalCap: Int
+        val imgR: Int
+        when {
+            mhz < 50.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0xDF; xtalCap = 0x00; imgR = 0x00
+            }
+            mhz < 140.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0xBE; xtalCap = 0x00; imgR = 0x00
+            }
+            mhz < 310.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x8B; xtalCap = 0x00; imgR = 0x00
+            }
+            mhz < 580.0 -> {
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x41; xtalCap = 0x00; imgR = 0x00
+            }
+            else -> {
+                openD = 0x00; rfMuxPoly = 0x42; tfBand = 0x00; xtalCap = 0x00; imgR = 0x00
+            }
+        }
+        setI2cRepeater(true)
+        r82xxWriteMasked(0x17, openD, 0x08)
+        r82xxWriteMasked(0x1A, rfMuxPoly, 0xC3)
+        r82xxWriteMasked(0x1B, tfBand, 0xFF)
+        r82xxWriteMasked(0x1D, xtalCap, 0x38)
+        r82xxWriteMasked(0x08, imgR, 0x80)
         setI2cRepeater(false)
     }
 
     private fun setV4GpioForBand(freqHz: Long) {
+        // GPIO 4 & GPIO 5 control RTL-SDR Blog V4 HF upconverter & FM band filter;
+        // leave GPIO 0 (Bias-T) untouched (input / disabled).
         val gpoVal = when {
             freqHz < HF_BOUNDARY_HZ -> 0x20 // HF upconverter path active
             freqHz in 87_000_000L..110_000_000L -> 0x10 // Broadcast FM notch
             else -> 0x00
         }
         writeReg(BLOCK_SYS, SYS_GPD, 0x00, 1)
-        writeReg(BLOCK_SYS, SYS_GPOE, 0x31, 1)
+        writeReg(BLOCK_SYS, SYS_GPOE, 0x30, 1)
         writeReg(BLOCK_SYS, SYS_GPO, gpoVal, 1)
     }
 
     private fun tuneDirectSamplingNco(freqHz: Long) {
         val clamped = freqHz.coerceIn(500_000L, HF_BOUNDARY_HZ)
-        val ncoFreq = ((clamped.toDouble() / RTL_XTAL_HZ.toDouble()) * (1L shl 22)).roundToInt()
+        val halfXtal = RTL_XTAL_HZ / 2L
+        val foldedHz: Long
+        val specInv: Int
+        if (clamped > halfXtal) {
+            foldedHz = RTL_XTAL_HZ - clamped
+            specInv = 0x01
+        } else {
+            foldedHz = clamped
+            specInv = 0x00
+        }
+        demodWriteReg(1, 0x15, specInv, 1)
+        val ncoFreq = ((foldedHz.toDouble() / RTL_XTAL_HZ.toDouble()) * (1L shl 22)).roundToInt()
         demodWriteReg(1, 0x19, (ncoFreq shr 16) and 0x3F, 1)
         demodWriteReg(1, 0x1A, (ncoFreq shr 8) and 0xFF, 1)
         demodWriteReg(1, 0x1B, ncoFreq and 0xFF, 1)
@@ -485,7 +626,7 @@ class UsbRtlSdrDriver(
         }
         val vcoFreqHz = loFreqHz * mixDiv
         val pllRef = RTL_XTAL_HZ
-        val nint = (vcoFreqHz / (2 * pllRef)).toInt()
+        val nint = (vcoFreqHz / (2L * pllRef)).toInt()
         val vcoFra = vcoFreqHz - (2L * pllRef * nint)
         val sdm = ((vcoFra shl 16) / (2L * pllRef)).toInt() and 0xFFFF
 
@@ -493,21 +634,37 @@ class UsbRtlSdrDriver(
         val si = ((nint - 13) % 4).coerceIn(0, 3)
 
         setI2cRepeater(true)
-        i2cWriteMasked(tunerI2cAddr, 0x10, (divNum shl 5), 0xE0)
-        i2cWriteMasked(tunerI2cAddr, 0x12, if (sdm != 0) 0x00 else 0x08, 0x08)
-        i2cWriteReg(tunerI2cAddr, 0x14, ni or (si shl 6))
-        i2cWriteReg(tunerI2cAddr, 0x15, sdm and 0xFF)
-        i2cWriteReg(tunerI2cAddr, 0x16, (sdm shr 8) and 0xFF)
+        r82xxWriteMasked(0x10, (divNum shl 5), 0xE0)
+        r82xxWriteMasked(0x12, if (sdm != 0) 0x00 else 0x08, 0x08)
+        r82xxWriteReg(0x14, ni or (si shl 6))
+        r82xxWriteReg(0x15, sdm and 0xFF)
+        r82xxWriteReg(0x16, (sdm shr 8) and 0xFF)
         setI2cRepeater(false)
     }
 
     private fun resetBulkBuffer() {
+        // librtlsdr rtlsdr_reset_buffer(): assert EPA FIFO reset (0x1002) then clear reset & enable (0x0000)
         writeReg(BLOCK_USB, USB_EPA_CTL, 0x1002, 2)
-        writeReg(BLOCK_USB, USB_EPA_CTL, 0x0002, 2)
+        writeReg(BLOCK_USB, USB_EPA_CTL, 0x0000, 2)
     }
 
     private fun setI2cRepeater(enabled: Boolean) {
         demodWriteReg(1, 0x01, if (enabled) 0x18 else 0x10, 1)
+    }
+
+    private fun r82xxWriteReg(reg: Int, value: Int) {
+        val idx = reg - R82XX_REG_START
+        if (idx in r82xxRegs.indices) {
+            r82xxRegs[idx] = value and 0xFF
+        }
+        i2cWriteReg(tunerI2cAddr, reg, value and 0xFF)
+    }
+
+    private fun r82xxWriteMasked(reg: Int, value: Int, mask: Int) {
+        val idx = reg - R82XX_REG_START
+        val existing = if (idx in r82xxRegs.indices) r82xxRegs[idx] else 0
+        val updated = (existing and mask.inv()) or (value and mask)
+        r82xxWriteReg(reg, updated)
     }
 
     private fun writeReg(block: Int, addr: Int, value: Int, len: Int) {
@@ -548,11 +705,5 @@ class UsbRtlSdrDriver(
         val inData = ByteArray(1)
         val read = conn.controlTransfer(USB_IN, 0, i2cAddr, BLOCK_IIC shl 8, inData, 1, CTRL_TIMEOUT_MS)
         return if (read > 0) inData[0].toInt() and 0xFF else -1
-    }
-
-    private fun i2cWriteMasked(i2cAddr: Int, reg: Int, value: Int, mask: Int) {
-        val existing = i2cReadReg(i2cAddr, reg).let { if (it < 0) 0 else it }
-        val updated = (existing and mask.inv()) or (value and mask)
-        i2cWriteReg(i2cAddr, reg, updated)
     }
 }

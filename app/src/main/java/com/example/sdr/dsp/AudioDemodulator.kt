@@ -30,6 +30,7 @@ class AudioDemodulator(
     private var deEmphState = 0f
     private var dcAvg = 0f
     private var agcPeak = 0.25f
+    private var mixPhase = 0.0
 
     @Volatile
     var volume: Float = 0.65f
@@ -75,6 +76,7 @@ class AudioDemodulator(
     fun stop() {
         val track = audioTrack ?: return
         audioTrack = null
+        mixPhase = 0.0
         try {
             track.pause()
             track.flush()
@@ -104,7 +106,7 @@ class AudioDemodulator(
         if (outCount <= 0) return
 
         val omegaStep = -2.0 * PI * targetOffsetHz / sampleRateHz.toDouble()
-        var phase = 0.0
+        var phase = mixPhase
         var ptr = 0
         val vol = volume.coerceIn(0f, 1f)
 
@@ -155,6 +157,7 @@ class AudioDemodulator(
             val scaled = (audioSample * vol).coerceIn(-0.95f, 0.95f)
             pcmBuffer[n] = (scaled * Short.MAX_VALUE).toInt().toShort()
         }
+        mixPhase = phase
 
         try {
             track.write(pcmBuffer, 0, outCount, AudioTrack.WRITE_NON_BLOCKING)
