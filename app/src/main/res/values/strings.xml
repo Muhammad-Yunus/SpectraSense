@@ -2,7 +2,9 @@
     <string name="app_name">SpectraSense</string>
     <string name="mode_sweep">SWEEP</string>
     <string name="mode_lock">LOCK</string>
+    <string name="label_span">SPAN</string>
     <string name="label_bands">BANDS</string>
+    <string name="cd_sweep_span_dialog">Configure sweep width and frequency span</string>
     <string name="label_signal_inspector">SIGNAL INSPECTOR</string>
     <string name="label_ask_copilot">Ask RF Copilot</string>
     <string name="label_rf_copilot">RF Copilot</string>

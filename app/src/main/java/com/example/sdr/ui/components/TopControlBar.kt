@@ -63,6 +63,7 @@ import java.util.Locale
 fun TopControlBar(
     uiState: SdrUiState,
     onHardwareClick: () -> Unit,
+    onSpanClick: () -> Unit,
     onBandsClick: () -> Unit,
     onModeSelected: (OperatingMode) -> Unit,
     onToggleStreaming: () -> Unit,
@@ -78,7 +79,7 @@ fun TopControlBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left Group: Hardware Selector Chip + Frequency Span & BANDS pill
+            // Left Group: Hardware Selector Chip + Frequency Span (SPAN popup) + BANDS pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -123,17 +124,19 @@ fun TopControlBar(
                     )
                 }
 
+                val spanHz = (uiState.spanEndHz - uiState.spanStartHz).coerceAtLeast(1L)
                 val spanLabel = if (uiState.operatingMode == OperatingMode.SWEEP) {
+                    val fmt = if (spanHz <= 6_000_000L) "%.2f - %.2fM" else "%.1f - %.1fM"
                     String.format(
                         Locale.US,
-                        "%.1f - %.1f MHz",
+                        fmt,
                         uiState.spanStartHz / 1_000_000.0,
                         uiState.spanEndHz / 1_000_000.0
                     )
                 } else {
                     String.format(
                         Locale.US,
-                        "%.3f MHz LOCK",
+                        "%.3fM LOCK",
                         uiState.cursorFreqHz / 1_000_000.0
                     )
                 }
@@ -144,26 +147,52 @@ fun TopControlBar(
                         .clip(RoundedCornerShape(10.dp))
                         .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(10.dp))
-                        .clickable(onClick = onBandsClick)
-                        .padding(start = 9.dp, end = 4.dp)
-                        .testTag("bands_chip"),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(start = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = spanLabel,
-                        style = TabularMonoStyle.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TextPrimary
-                        ),
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.width(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clickable(onClick = onSpanClick)
+                            .padding(vertical = 4.dp)
+                            .testTag("sweep_span_chip"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = spanLabel,
+                            style = TabularMonoStyle.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextPrimary
+                            ),
+                            maxLines = 1
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.dp, SoftPeach.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.label_span),
+                                fontFamily = InterFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SoftPeach
+                            )
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(7.dp))
                             .background(SoftPeach)
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                            .clickable(onClick = onBandsClick)
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .testTag("bands_chip"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

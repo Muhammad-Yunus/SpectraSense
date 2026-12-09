@@ -118,13 +118,17 @@ class SampleRfCopilotRepository : RfCopilotRepository {
         }
 
         val bandContext = when {
-            telemetry.centerFreqHz in 87_500_000L..108_100_000L -> "Broadcast FM band (87.5–108 MHz)"
-            telemetry.centerFreqHz in 433_000_000L..434_800_000L -> "433 MHz ISM band allocation"
-            telemetry.centerFreqHz in 144_000_000L..148_000_000L -> "2m VHF allocation"
-            telemetry.centerFreqHz in 118_000_000L..137_000_000L -> "VHF Airband allocation"
-            telemetry.centerFreqHz in 1_088_000_000L..1_092_000_000L -> "1090 MHz ADS-B allocation"
             telemetry.centerFreqHz < 28_800_000L -> "HF allocation (< 28.8 MHz)"
-            else -> "UHF spectrum allocation"
+            telemetry.centerFreqHz in 87_500_000L..108_100_000L -> "Broadcast FM band (87.5–108 MHz)"
+            telemetry.centerFreqHz in 118_000_000L..137_000_000L -> "VHF Airband allocation (118–137 MHz)"
+            telemetry.centerFreqHz in 142_000_000L..148_000_000L -> "2m VHF allocation (142–148 MHz)"
+            telemetry.centerFreqHz in 156_000_000L..163_000_000L -> "Marine VHF band (156–163 MHz)"
+            telemetry.centerFreqHz in 433_000_000L..434_800_000L -> "433 MHz ISM band allocation"
+            telemetry.centerFreqHz in 446_000_000L..446_250_000L -> "446 MHz PMR446 UHF allocation"
+            telemetry.centerFreqHz in 462_000_000L..468_000_000L -> "462/467 MHz FRS/GMRS UHF allocation"
+            telemetry.centerFreqHz in 430_000_000L..476_000_000L -> "70cm / UHF LMR band (430–476 MHz)"
+            telemetry.centerFreqHz in 1_088_000_000L..1_092_000_000L -> "1090 MHz ADS-B allocation"
+            else -> "VHF/UHF spectrum allocation"
         }
 
         val timingStr = if (telemetry.burstDurationMs > 1f) {

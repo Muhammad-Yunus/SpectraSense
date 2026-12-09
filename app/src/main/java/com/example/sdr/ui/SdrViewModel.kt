@@ -49,8 +49,8 @@ data class SpectrumPlotState(
     val baselinePsd: FloatArray = FloatArray(512) { -120f },
     val waterfallBitmap: Bitmap? = null,
     val waterfallFrameId: Long = 0L,
-    val spanStartHz: Long = BandPreset.ISM_433.startHz,
-    val spanEndHz: Long = BandPreset.ISM_433.endHz
+    val spanStartHz: Long = BandPreset.ISM_433.defaultCenterHz - 1_200_000L,
+    val spanEndHz: Long = BandPreset.ISM_433.defaultCenterHz + 1_200_000L
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -78,8 +78,8 @@ data class SdrUiState(
     val batteryLevelPct: Int = 100,
     val activeBand: BandPreset = BandPreset.ISM_433,
     val operatingMode: OperatingMode = OperatingMode.SWEEP,
-    val spanStartHz: Long = BandPreset.ISM_433.startHz,
-    val spanEndHz: Long = BandPreset.ISM_433.endHz,
+    val spanStartHz: Long = BandPreset.ISM_433.defaultCenterHz - 1_200_000L,
+    val spanEndHz: Long = BandPreset.ISM_433.defaultCenterHz + 1_200_000L,
     val cursorFreqHz: Long = BandPreset.ISM_433.defaultCenterHz,
     val frequencyStep: FrequencyStep = FrequencyStep.STEP_100_KHZ,
     val gainDb: Float = 28.0f,
@@ -105,8 +105,10 @@ data class SdrUiState(
 class SdrViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
-        private const val SAMPLE_RATE_HZ = 2_400_000
+        const val SAMPLE_RATE_HZ = 2_400_000
         private const val USABLE_HOP_BW_HZ = 2_000_000L
+        private const val MIN_SWEEP_SPAN_HZ = 200_000L
+        private const val MAX_SWEEP_SPAN_HZ = 100_000_000L
         private const val PANORAMA_BINS = 512
         private const val FFT_BINS = FftProcessor.DEFAULT_FFT_SIZE
         private const val IQ_FRAME_BYTES = 32_768
@@ -144,7 +146,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     private val waterfallBuffer = WaterfallBuffer(width = PANORAMA_BINS, height = 180)
 
     private val dspChannel = Channel<DspPacket>(
-        capacity = 8,
+        capacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
 
@@ -302,11 +304,11 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
 
                 val spanStart = ui.spanStartHz
                 val spanEnd = ui.spanEndHz
-                val totalSpan = (spanEnd - spanStart).coerceAtLeast(SAMPLE_RATE_HZ.toLong())
+                val totalSpan = (spanEnd - spanStart).coerceAtLeast(MIN_SWEEP_SPAN_HZ)
                 val cursorFreq = ui.cursorFreqHz.coerceIn(spanStart, spanEnd)
 
                 if (ui.operatingMode == OperatingMode.LOCK) {
-                    val lockStart = (cursorFreq - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
+                    val lockStart = (cursorFreq - SAMPLE_RATE_HZ / 2L).coerceAtLeast(0L)
                     val lockEnd = lockStart + SAMPLE_RATE_HZ
 
                     if (lastTunedFreqHz != cursorFreq) {
@@ -367,9 +369,13 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 } else {
-                    val hopCount = ((totalSpan + USABLE_HOP_BW_HZ - 1L) / USABLE_HOP_BW_HZ)
-                        .toInt()
-                        .coerceIn(1, 16)
+                    val hopCount = if (totalSpan <= SAMPLE_RATE_HZ.toLong()) {
+                        1
+                    } else {
+                        ((totalSpan + USABLE_HOP_BW_HZ - 1L) / USABLE_HOP_BW_HZ)
+                            .toInt()
+                            .coerceIn(1, 64)
+                    }
                     var cursorCaptured = false
 
                     for (hop in 0 until hopCount) {
@@ -382,8 +388,8 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                             break
                         }
 
-                        val hopStartHz = spanStart + hop * USABLE_HOP_BW_HZ
-                        val hopEndHz = (hopStartHz + USABLE_HOP_BW_HZ).coerceAtMost(spanEnd)
+                        val hopStartHz = if (hopCount == 1) spanStart else spanStart + hop * USABLE_HOP_BW_HZ
+                        val hopEndHz = if (hopCount == 1) spanEnd else (hopStartHz + USABLE_HOP_BW_HZ).coerceAtMost(spanEnd)
                         val hopCenterHz = (hopStartHz + hopEndHz) / 2L
 
                         if (lastTunedFreqHz != hopCenterHz) {
@@ -398,8 +404,11 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         if (read >= FFT_BINS * 2) {
                             consecutiveReadErrors = 0
                             val activeCursor = currentUi.cursorFreqHz.coerceIn(spanStart, spanEnd)
-                            val halfHopSpan = SAMPLE_RATE_HZ / 2L
-                            val isCursorHop = !cursorCaptured && abs(activeCursor - hopCenterHz) <= halfHopSpan
+                            val halfUsableHop = USABLE_HOP_BW_HZ / 2L
+                            val isCursorHop = !cursorCaptured && (
+                                abs(activeCursor - hopCenterHz) <= halfUsableHop ||
+                                    (hop == hopCount - 1 && abs(activeCursor - hopCenterHz) <= SAMPLE_RATE_HZ / 2L)
+                                )
                             val offsetHz = (activeCursor - hopCenterHz).toFloat()
 
                             if (isCursorHop) {
@@ -633,8 +642,17 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         panoramaOut: FloatArray
     ) {
         val spanHz = (spanEndHz - spanStartHz).coerceAtLeast(1L).toDouble()
-        val usableStartHz = (hopCenterHz - USABLE_HOP_BW_HZ / 2L).coerceAtLeast(spanStartHz)
-        val usableEndHz = (hopCenterHz + USABLE_HOP_BW_HZ / 2L).coerceAtMost(spanEndHz)
+        val isSingleNativeHop = (spanEndHz - spanStartHz) <= SAMPLE_RATE_HZ.toLong()
+        val usableStartHz = if (isSingleNativeHop) {
+            spanStartHz
+        } else {
+            (hopCenterHz - USABLE_HOP_BW_HZ / 2L).coerceAtLeast(spanStartHz)
+        }
+        val usableEndHz = if (isSingleNativeHop) {
+            spanEndHz
+        } else {
+            (hopCenterHz + USABLE_HOP_BW_HZ / 2L).coerceAtMost(spanEndHz)
+        }
         val startBin = (((usableStartHz - spanStartHz) / spanHz) * (PANORAMA_BINS - 1)).toInt()
             .coerceIn(0, PANORAMA_BINS - 1)
         val endBin = (((usableEndHz - spanStartHz) / spanHz) * (PANORAMA_BINS - 1)).toInt()
@@ -820,7 +838,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         val ui = _uiState.value
         _uiState.update { it.copy(operatingMode = mode) }
         val newStart = if (mode == OperatingMode.LOCK) {
-            (ui.cursorFreqHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
+            (ui.cursorFreqHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(0L)
         } else {
             ui.spanStartHz
         }
@@ -836,13 +854,22 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectBandPreset(preset: BandPreset) {
-        val syncedDemod = syncFmDemodForFrequency(_uiState.value.demodMode, preset.defaultCenterHz)
+        val currentDemod = _uiState.value.demodMode
+        val syncedDemod = if (currentDemod == DemodMode.OFF) {
+            DemodMode.OFF
+        } else {
+            preset.defaultDemod.also { audioDemodulator.mode = it }
+        }
+        // Default sweep width equals the active RTL-SDR bandwidth (2.4 MHz) centered on preset frequency
+        val defaultStart = (preset.defaultCenterHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
+        val defaultEnd = (defaultStart + SAMPLE_RATE_HZ).coerceAtMost(1_766_000_000L)
         drainDspChannel()
         _uiState.update {
             it.copy(
                 activeBand = preset,
-                spanStartHz = preset.startHz,
-                spanEndHz = preset.endHz,
+                operatingMode = OperatingMode.SWEEP,
+                spanStartHz = defaultStart,
+                spanEndHz = defaultEnd,
                 cursorFreqHz = preset.defaultCenterHz,
                 demodMode = syncedDemod
             )
@@ -850,7 +877,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         panoramaRaw.fill(-120f)
         panoramaDisplay.fill(-120f)
         _spectrumState.update {
-            it.copy(spanStartHz = preset.startHz, spanEndHz = preset.endHz)
+            it.copy(spanStartHz = defaultStart, spanEndHz = defaultEnd)
         }
         baselineCaptured = false
         waterfallBuffer.clear()
@@ -863,15 +890,25 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun tuneCustomFrequencyMhz(freqMhz: Double) {
+        val ui = _uiState.value
         val freqHz = (freqMhz * 1_000_000.0).toLong().coerceIn(500_000L, 1_766_000_000L)
-        val currentSpan = (_uiState.value.spanEndHz - _uiState.value.spanStartHz).coerceIn(2_000_000L, 20_000_000L)
+        val matchedBand = findMatchingBandPreset(freqHz, ui.activeBand)
+        val currentSpan = (ui.spanEndHz - ui.spanStartHz).coerceIn(MIN_SWEEP_SPAN_HZ, MAX_SWEEP_SPAN_HZ)
         val halfSpan = currentSpan / 2L
         val newStart = (freqHz - halfSpan).coerceAtLeast(500_000L)
-        val newEnd = newStart + currentSpan
-        val syncedDemod = syncFmDemodForFrequency(_uiState.value.demodMode, freqHz)
+        val newEnd = (newStart + currentSpan).coerceAtMost(1_766_000_000L)
+        val syncedDemod = syncFmDemodForFrequency(ui.demodMode, freqHz)
+        val plotStart = if (ui.operatingMode == OperatingMode.LOCK) {
+            (freqHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(0L)
+        } else {
+            newStart
+        }
+        val plotEnd = if (ui.operatingMode == OperatingMode.LOCK) plotStart + SAMPLE_RATE_HZ else newEnd
+
         drainDspChannel()
         _uiState.update {
             it.copy(
+                activeBand = matchedBand,
                 spanStartHz = newStart,
                 spanEndHz = newEnd,
                 cursorFreqHz = freqHz,
@@ -881,16 +918,70 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         panoramaRaw.fill(-120f)
         panoramaDisplay.fill(-120f)
         _spectrumState.update {
-            it.copy(spanStartHz = newStart, spanEndHz = newEnd)
+            it.copy(spanStartHz = plotStart, spanEndHz = plotEnd)
         }
         baselineCaptured = false
         waterfallBuffer.clear()
         resetPeakHold()
-        if (!_uiState.value.isStreaming && usbDriver.isHardwareConnected) {
+        if (!ui.isStreaming && usbDriver.isHardwareConnected) {
             viewModelScope.launch(Dispatchers.IO) {
                 usbDriver.setCenterFrequencyHz(freqHz)
             }
         }
+    }
+
+    fun setSweepSpanByStartStopMhz(startMhz: Double, stopMhz: Double) {
+        val rawStart = (startMhz * 1_000_000.0).toLong().coerceIn(500_000L, 1_765_800_000L)
+        val rawEnd = (stopMhz * 1_000_000.0).toLong()
+            .coerceIn(rawStart + MIN_SWEEP_SPAN_HZ, (rawStart + MAX_SWEEP_SPAN_HZ).coerceAtMost(1_766_000_000L))
+        val center = (rawStart + rawEnd) / 2L
+        applySweepSpanHz(startHz = rawStart, endHz = rawEnd, targetCursorHz = center)
+    }
+
+    fun setSweepSpanByCenterAndOffsetMhz(centerMhz: Double, halfSpanMhz: Double) {
+        val centerHz = (centerMhz * 1_000_000.0).toLong().coerceIn(600_000L, 1_765_900_000L)
+        val halfHz = (halfSpanMhz * 1_000_000.0).toLong().coerceIn(MIN_SWEEP_SPAN_HZ / 2L, MAX_SWEEP_SPAN_HZ / 2L)
+        val startHz = (centerHz - halfHz).coerceAtLeast(500_000L)
+        val endHz = (centerHz + halfHz).coerceIn(startHz + MIN_SWEEP_SPAN_HZ, 1_766_000_000L)
+        applySweepSpanHz(startHz = startHz, endHz = endHz, targetCursorHz = centerHz)
+    }
+
+    private fun applySweepSpanHz(startHz: Long, endHz: Long, targetCursorHz: Long) {
+        val ui = _uiState.value
+        val clampedCursor = targetCursorHz.coerceIn(startHz, endHz)
+        val matchedBand = findMatchingBandPreset(clampedCursor, ui.activeBand)
+        val syncedDemod = syncFmDemodForFrequency(ui.demodMode, clampedCursor)
+        drainDspChannel()
+        _uiState.update {
+            it.copy(
+                activeBand = matchedBand,
+                operatingMode = OperatingMode.SWEEP,
+                spanStartHz = startHz,
+                spanEndHz = endHz,
+                cursorFreqHz = clampedCursor,
+                demodMode = syncedDemod
+            )
+        }
+        panoramaRaw.fill(-120f)
+        panoramaDisplay.fill(-120f)
+        _spectrumState.update {
+            it.copy(spanStartHz = startHz, spanEndHz = endHz)
+        }
+        baselineCaptured = false
+        waterfallBuffer.clear()
+        resetPeakHold()
+        if (!ui.isStreaming && usbDriver.isHardwareConnected) {
+            viewModelScope.launch(Dispatchers.IO) {
+                usbDriver.setCenterFrequencyHz(clampedCursor)
+            }
+        }
+    }
+
+    private fun findMatchingBandPreset(freqHz: Long, current: BandPreset): BandPreset {
+        val matches = BandPreset.entries.filter { freqHz in it.startHz..it.endHz }
+        if (matches.isEmpty()) return current
+        if (current in matches && matches.size > 1) return current
+        return matches.minByOrNull { it.endHz - it.startHz } ?: current
     }
 
     fun setFrequencyStep(step: FrequencyStep) {
@@ -913,8 +1004,19 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         val syncedDemod = syncFmDemodForFrequency(ui.demodMode, newFreq)
 
         if (ui.operatingMode == OperatingMode.LOCK) {
-            val newStart = (newFreq - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
-            val newEnd = newStart + SAMPLE_RATE_HZ
+            val lockStart = (newFreq - SAMPLE_RATE_HZ / 2L).coerceAtLeast(0L)
+            val lockEnd = lockStart + SAMPLE_RATE_HZ
+            val currentSpan = (ui.spanEndHz - ui.spanStartHz).coerceIn(MIN_SWEEP_SPAN_HZ, MAX_SWEEP_SPAN_HZ)
+            val spanShiftStart = if (newFreq < ui.spanStartHz || newFreq > ui.spanEndHz) {
+                (newFreq - currentSpan / 2L).coerceIn(500_000L, 1_766_000_000L - currentSpan)
+            } else {
+                ui.spanStartHz
+            }
+            val spanShiftEnd = if (newFreq < ui.spanStartHz || newFreq > ui.spanEndHz) {
+                (spanShiftStart + currentSpan).coerceAtMost(1_766_000_000L)
+            } else {
+                ui.spanEndHz
+            }
             drainDspChannel()
             panoramaRaw.fill(-120f)
             panoramaDisplay.fill(-120f)
@@ -923,20 +1025,20 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
             resetPeakHold()
             _uiState.update {
                 it.copy(
-                    spanStartHz = newStart,
-                    spanEndHz = newEnd,
+                    spanStartHz = spanShiftStart,
+                    spanEndHz = spanShiftEnd,
                     cursorFreqHz = newFreq,
                     demodMode = syncedDemod
                 )
             }
             _spectrumState.update {
-                it.copy(spanStartHz = newStart, spanEndHz = newEnd)
+                it.copy(spanStartHz = lockStart, spanEndHz = lockEnd)
             }
         } else {
-            val currentSpan = (ui.spanEndHz - ui.spanStartHz).coerceAtLeast(SAMPLE_RATE_HZ.toLong())
+            val currentSpan = (ui.spanEndHz - ui.spanStartHz).coerceIn(MIN_SWEEP_SPAN_HZ, MAX_SWEEP_SPAN_HZ)
             if (newFreq < ui.spanStartHz || newFreq > ui.spanEndHz) {
-                val newStart = (newFreq - currentSpan / 2L).coerceAtLeast(500_000L)
-                val newEnd = newStart + currentSpan
+                val newStart = (newFreq - currentSpan / 2L).coerceIn(500_000L, 1_766_000_000L - currentSpan)
+                val newEnd = (newStart + currentSpan).coerceAtMost(1_766_000_000L)
                 drainDspChannel()
                 panoramaRaw.fill(-120f)
                 panoramaDisplay.fill(-120f)
@@ -1167,15 +1269,27 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     fun executeCopilotAction(action: CopilotAction) {
         when (action) {
             is CopilotAction.LockAndDemod -> {
-                val lockStart = (action.freqHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
+                val lockStart = (action.freqHz - SAMPLE_RATE_HZ / 2L).coerceAtLeast(0L)
                 val lockEnd = lockStart + SAMPLE_RATE_HZ
+                val ui = _uiState.value
+                val sweepSpan = (ui.spanEndHz - ui.spanStartHz).coerceIn(SAMPLE_RATE_HZ.toLong(), 50_000_000L)
+                val keepSweepStart = if (action.freqHz in ui.spanStartHz..ui.spanEndHz) {
+                    ui.spanStartHz
+                } else {
+                    (action.freqHz - sweepSpan / 2L).coerceAtLeast(500_000L)
+                }
+                val keepSweepEnd = if (action.freqHz in ui.spanStartHz..ui.spanEndHz) {
+                    ui.spanEndHz
+                } else {
+                    keepSweepStart + sweepSpan
+                }
                 drainDspChannel()
                 _uiState.update {
                     it.copy(
                         operatingMode = OperatingMode.LOCK,
                         cursorFreqHz = action.freqHz,
-                        spanStartHz = lockStart,
-                        spanEndHz = lockEnd,
+                        spanStartHz = keepSweepStart,
+                        spanEndHz = keepSweepEnd,
                         demodMode = action.demodMode,
                         statusBannerMessage = "Locked ${String.format(java.util.Locale.US, "%.3f MHz", action.freqHz / 1_000_000.0)} • ${action.demodMode.label}"
                     )

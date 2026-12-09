@@ -5,7 +5,7 @@
   <p><strong>Native Android RTL-SDR V3/V4 Wideband Spectrum Analyzer, Automatic Modulation Classifier &amp; RF Copilot</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
+    <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
     <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-FFB07C?style=for-the-badge&logo=jetpackcompose&logoColor=181719" alt="Jetpack Compose" />
     <img src="https://img.shields.io/badge/Android-API%2024%E2%80%9336-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Android API" />
     <img src="https://img.shields.io/badge/USB%20OTG-RTL2832U%20V3%2FV4-E07A5F?style=for-the-badge" alt="RTL2832U" />
@@ -39,7 +39,7 @@ SpectraSense pairs a custom **Warm Charcoal & Soft Peach** RF spectrum launcher 
       <br />
       <strong>State A — Signal Inspector &amp; Live Waterfall</strong>
       <br />
-      <sub>Real-time PSD spectrum, peak hold &amp; baseline traces, thermal waterfall, live AMC metrics (OBW, SNR, PAPR, Duty), frequency step arrows (<code>10 kHz / 100 kHz / 1 MHz</code>), Start/Stop streaming, WFM/NFM/AM audio demod, and .cu8 IQ recording.</sub>
+      <sub>Real-time PSD spectrum, peak hold &amp; baseline traces, thermal waterfall, live AMC metrics (OBW, SNR, PAPR, Duty), configurable sweep width (<strong>SPAN</strong> popup), frequency step arrows (<code>10 kHz / 100 kHz / 1 MHz</code>), Start/Stop streaming, WFM/NFM/AM audio demod, and <code>.cu8</code> IQ recording.</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshot-copilot.jpg" alt="Expanded RF Copilot Drawer" />
@@ -55,11 +55,29 @@ SpectraSense pairs a custom **Warm Charcoal & Soft Peach** RF spectrum launcher 
 
 ## Key Capabilities
 
-- **Native Android USB Host Driver (`UsbRtlSdrDriver`):** Direct `UsbManager` + `UsbDeviceConnection` bulk transfer (`endpoint 0x81`) and `0x40`/`0xC0` I2C register control for RTL2832U (`0x0bda:0x2838` / `0x2832`), supporting **RTL-SDR Blog V3 (R820T2)** with automatic Q-branch Direct Sampling (`< 28.8 MHz`) and **RTL-SDR Blog V4 (R828D)** with `+28.8 MHz` HF upconverter LO offset and GPIO band switching.
-- **Zero-Allocation DSP Pipeline (`FftProcessor`):** Pre-allocated `FloatArray` buffers running 4-term Blackman-Harris windowing, 2048-point in-place Radix-2 Cooley-Tukey FFT, DC offset & LO-spike removal, and wideband frequency-hopping stitching (`2.0 MHz` usable step per hop).
-- **Decoupled Real-Time Streaming & Audio (`AudioDemodulator`):** Dedicated `Dispatchers.IO` USB bulk acquisition loop (`32 KB` I/Q frames) feeds a sample-exact `48 kHz` `AudioTrack.WRITE_BLOCKING` worker thread with jitter buffering for smooth **WFM**, **NFM**, and **AM/OOK** audio without FFT-induced stutters, alongside one-tap **Start / Stop** streaming and **◀ / ▶** triangle frequency stepping (`10 kHz`, `100 kHz`, `1 MHz`).
-- **Automatic Modulation Classifier (`ModulationClassifier`):** Extracts real 99% Occupied Bandwidth (`OBW`), `SNR`, `PAPR`, burst `Duty Cycle`, envelope coefficient of variation, and instantaneous frequency variance to classify `OOK / ASK`, `FSK / GFSK`, `NFM Voice`, `WFM Broadcast`, `AM`, and `CW Carrier`.
-- **IQ Capture & Landscape Technical UI:** Raw interleaved `uint8` `.cu8` file capture (`IqRecorder`) saved to `Downloads/SDR_Captures/` via `MediaStore`, rendered in a locked `sensorLandscape` Warm Charcoal (`#181719` / `#252326`) & Soft Peach (`#FFB07C`) UI with `JetBrains Mono` tabular numerals (`tnum`).
+- **Native Android USB Host Driver (`UsbRtlSdrDriver`):** Direct `UsbManager` + `UsbDeviceConnection` bulk transfer (`endpoint 0x81`) and `0x40`/`0xC0` I2C register control for RTL2832U (`0x0bda:0x2838` / `0x2832`), defaulting to **RTL-SDR Blog V3 (R820T2)** with quadrature I/Q sampling (`>= 28.8 MHz`) and automatic Q-branch Direct Sampling (`< 28.8 MHz`), plus **RTL-SDR Blog V4 (R828D)** with `+28.8 MHz` HF upconverter LO offset and GPIO band switching.
+- **Native-Bandwidth Default Sweep & Configurable Span (`SdrViewModel` & `SweepSpanDialog`):** Defaults every band preset to the RTL-SDR's native **`2.4 MHz`** bandwidth (`SAMPLE_RATE_HZ = 2_400_000`) centered on the target frequency—executing as a **1-hop capture** with zero PLL retune pauses. Tap **SPAN** in the top bar to adjust sweep width (`0.2–100 MHz` across `0.5–1766 MHz`) via **CENTER ± SPAN**, **START – STOP**, or quick chips (`2.4M RTL BW`, `4M`, `10M`, `20M`, `Full Band`), automatically stitching `2.0 MHz` hops (up to 64 hops) for wider spans.
+- **Zero-Allocation DSP Pipeline (`FftProcessor`):** Pre-allocated `FloatArray` buffers running 4-term Blackman-Harris windowing, 2048-point in-place Radix-2 Cooley-Tukey FFT (`processFrame` / `processAveragedFrame`), DC offset removal, LO-spike interpolation, and `512`-bin panorama stitching.
+- **Decoupled Real-Time Streaming & Audio (`AudioDemodulator`):** Dedicated `Dispatchers.IO` USB bulk acquisition loop (`32 KB` I/Q frames) feeds a buffered `Channel(capacity = 64)` for DSP and a continuous multi-stage decimation (`2.4 MSPS → 240 kSPS → 48 kSPS`) `AudioTrack.WRITE_BLOCKING` worker thread (`MAX_QUEUE_CHUNKS = 24`, `PREFILL_CHUNKS = 3`) for glitch-free **WFM**, **NFM**, **AM**, and **OOK** audio alongside one-tap **Start / Stop** streaming and **◀ / ▶** triangle frequency stepping (`10 kHz`, `100 kHz`, `1 MHz`).
+- **Multi-Band Automatic Modulation Classifier (`ModulationClassifier`):** Mixes the active channel to baseband, decimates `10x` to `240 kSPS`, and runs a `256`-point Hann baseband FFT (`937.5 Hz/bin`) so 99% `OBW`, `SNR`, `PAPR`, burst `Duty Cycle`, and AM/CW carriers are measured accurately during both narrow `LOCK` captures and wide `SWEEP` panoramas—classifying `WFM Broadcast`, `NFM Voice`, `AM Carrier`, `CW Carrier`, `OOK / ASK`, `FSK / GFSK`, and `Noise Floor`.
+- **IQ Capture & Landscape Technical UI:** Raw interleaved `uint8` `.cu8` file capture (`IqRecorder`) saved to `Downloads/SDR_Captures/` via `MediaStore`, rendered in a locked `sensorLandscape` Warm Charcoal (`#181719` / `#252326`) & Soft Peach (`#FFB07C`) UI with `Inter` & `JetBrains Mono` tabular numerals (`tnum`).
+
+---
+
+## Supported Band Presets
+
+All 8 presets default to a `2.4 MHz` native RTL-SDR sweep around their center frequency and can be expanded to full-band or custom spans via **SPAN**:
+
+| Preset | Full Band Range | Default Center | Default Demod |
+| :--- | :--- | :--- | :--- |
+| **HF** | `7.0 – 14.5 MHz` | `9.450 MHz` | `AM` |
+| **FM Broadcast** | `88.0 – 108.0 MHz` | `101.000 MHz` | `WFM` |
+| **Airband** | `118.0 – 137.0 MHz` | `127.850 MHz` | `AM` |
+| **2m VHF** | `142.0 – 148.0 MHz` | `145.500 MHz` | `NFM` |
+| **Marine VHF** | `156.0 – 163.0 MHz` | `156.800 MHz` | `NFM` |
+| **ISM 433** | `430.0 – 440.0 MHz` | `433.920 MHz` | `OOK` |
+| **UHF 430–476** | `430.0 – 476.0 MHz` | `446.000 MHz` | `NFM` |
+| **ADS-B 1090** | `1088.0 – 1092.0 MHz` | `1090.000 MHz` | `OOK` |
 
 ---
 
@@ -68,14 +86,14 @@ SpectraSense pairs a custom **Warm Charcoal & Soft Peach** RF spectrum launcher 
 ```text
 .
 ├── .github/workflows/
-│   └── android-ci.yml                  # Debug/Release APK & AAB CI/CD workflow
+│   └── android-ci.yml                       # Debug/Release APK & AAB CI/CD workflow
 ├── app/
-│   ├── build.gradle.kts                # App module Gradle config & signingConfigs
+│   ├── build.gradle.kts                     # App module Gradle config & signingConfigs
 │   └── src/
 │       ├── main/
-│       │   ├── AndroidManifest.xml     # Landscape lock, USB host & OTG intent filter
+│       │   ├── AndroidManifest.xml          # Landscape lock, USB host & OTG intent filter
 │       │   ├── java/com/example/
-│       │   │   ├── MainActivity.kt     # Edge-to-edge landscape entry point
+│       │   │   ├── MainActivity.kt          # Edge-to-edge landscape entry point
 │       │   │   ├── sdr/
 │       │   │   │   ├── ai/
 │       │   │   │   │   └── RfCopilotRepository.kt       # Copilot interface & telemetry formatter
@@ -83,34 +101,45 @@ SpectraSense pairs a custom **Warm Charcoal & Soft Peach** RF spectrum launcher 
 │       │   │   │   │   ├── SdrDataSource.kt             # Unified uint8 I/Q stream contract
 │       │   │   │   │   └── UsbRtlSdrDriver.kt           # RTL2832U / R820T2 / R828D USB OTG driver
 │       │   │   │   ├── dsp/
-│       │   │   │   │   ├── AudioDemodulator.kt          # Buffered 48 kHz AudioTrack WFM/NFM/AM demod
+│       │   │   │   │   ├── AudioDemodulator.kt          # Buffered 48 kHz AudioTrack WFM/NFM/AM/OOK demod
 │       │   │   │   │   ├── FftProcessor.kt              # 2048-pt Blackman-Harris Radix-2 FFT
 │       │   │   │   │   ├── IqRecorder.kt                # MediaStore .cu8 IQ file writer
-│       │   │   │   │   ├── ModulationClassifier.kt      # Statistical AMC & OBW/SNR/PAPR/Duty
+│       │   │   │   │   ├── ModulationClassifier.kt      # Baseband FFT OBW, SNR, PAPR, Duty & AMC
 │       │   │   │   │   └── WaterfallBuffer.kt           # ARGB_8888 thermal spectrogram buffer
 │       │   │   │   ├── model/
-│       │   │   │   │   └── SdrModels.kt                 # Domain models, band & step presets, metrics
+│       │   │   │   │   └── SdrModels.kt                 # Domain models, 8 band & step presets, metrics
 │       │   │   │   └── ui/
-│       │   │   │       ├── SpectraSenseScreen.kt        # Adaptive dual-state workspace
+│       │   │   │       ├── SpectraSenseScreen.kt        # Adaptive dual-state workspace & dialogs host
 │       │   │   │       ├── SdrViewModel.kt              # Decoupled USB IO + DSP coroutine controller
 │       │   │   │       └── components/
 │       │   │   │           ├── CopilotDrawerSidebar.kt  # State B: RF Copilot drawer
-│       │   │   │           ├── SdrDialogs.kt            # Hardware selector & Band/MHz keypad
+│       │   │   │           ├── SdrDialogs.kt            # Hardware, Band/Tune & Sweep Span popups
 │       │   │   │           ├── SignalInspectorSidebar.kt# State A: Inspector & gain/demod controls
 │       │   │   │           ├── SpectrumWaterfallViewport.kt # PSD Canvas + Waterfall + Step Arrows
-│       │   │   │           └── TopControlBar.kt         # Hardware, Band, SWEEP/LOCK, Start/Stop & Gain
-│       │   │   └── ui/theme/                            # Warm Charcoal & Soft Peach M3 theme
+│       │   │   │           └── TopControlBar.kt         # Hardware, SPAN, BANDS, SWEEP/LOCK, Start/Stop & Gain
+│       │   │   └── ui/theme/                            # Color.kt, Theme.kt, Type.kt (Charcoal & Peach M3)
 │       │   └── res/
-│       │       ├── drawable/spectrasense_icon.jpg       # Warm Charcoal & Soft Peach adaptive logo
-│       │       ├── font/                                # Bundled Inter & JetBrains Mono TTFs
+│       │       ├── drawable/
+│       │       │   ├── ic_launcher_background.xml
+│       │       │   ├── ic_launcher_foreground.xml
+│       │       │   └── spectrasense_icon.jpg            # Warm Charcoal & Soft Peach adaptive logo
+│       │       ├── font/
+│       │       │   ├── inter.ttf
+│       │       │   └── jetbrains_mono.ttf
+│       │       ├── mipmap-anydpi-v26/                   # Adaptive launcher icon descriptors
 │       │       └── xml/device_filter.xml                # RTL2832U USB VID/PID filters
 │       └── test/java/com/example/
-│           └── SdrDspPipelineTest.kt                    # FFT, AudioDemodulator & AMC unit tests
+│           ├── ExampleRobolectricTest.kt                # App resource smoke test
+│           ├── ExampleUnitTest.kt                       # Basic JVM sanity test
+│           ├── SdrDspPipelineTest.kt                    # FFT, AudioDemodulator & multi-band AMC tests
+│           └── SdrViewModelSpanTest.kt                  # Robolectric tests for 2.4 MHz & SPAN controls
 ├── docs/
 │   ├── app-icon.png                                     # SpectraSense app logo (Warm Charcoal/Peach)
 │   ├── screenshot-copilot.jpg
 │   └── screenshot-inspector.jpg
-└── gradle/libs.versions.toml                            # Centralized dependency version catalog
+└── gradle/
+    ├── libs.versions.toml                               # Centralized dependency version catalog
+    └── wrapper/gradle-wrapper.properties                # Gradle 9.3.1 wrapper config
 ```
 
 ---
@@ -120,14 +149,14 @@ SpectraSense pairs a custom **Warm Charcoal & Soft Peach** RF spectrum launcher 
 ```mermaid
 flowchart LR
     USB["RTL-SDR V3 / V4 USB OTG\n(UsbManager Endpoint 0x81)"] -->|uint8 I/Q bytes| DRV["UsbRtlSdrDriver\n(I2C R820T2 / R828D)"]
-    DRV -->|32 KB I/Q frames\nDispatchers.IO| VM["SdrViewModel\n(USB Acquisition + CONFLATED Channel)"]
+    DRV -->|32 KB I/Q frames\nDispatchers.IO| VM["SdrViewModel\n(USB Acquisition + Channel(64))"]
 
     VM -->|Queued I/Q chunks| AUD["AudioDemodulator\n(Dedicated 48 kHz WRITE_BLOCKING Thread)"]
     VM -->|MediaStore stream| REC["IqRecorder\n(Downloads/SDR_Captures/*.cu8)"]
-    VM -->|Dispatchers.Default| FFT["FftProcessor\n(2048-pt Blackman-Harris)"]
-    VM -->|Channel metrics| AMC["ModulationClassifier\n(OBW, SNR, PAPR, Duty, AMC)"]
+    VM -->|Dispatchers.Default| FFT["FftProcessor\n(2048-pt Blackman-Harris + 1..64 Hop Stitch)"]
+    VM -->|Baseband 10x decimate + 256-pt FFT| AMC["ModulationClassifier\n(OBW, SNR, PAPR, Duty, AMC)"]
 
-    FFT -->|PSD dBFS bins| WF["WaterfallBuffer\n(ARGB_8888 Bitmap)"]
+    FFT -->|512-bin PSD dBFS| WF["WaterfallBuffer\n(ARGB_8888 Bitmap)"]
     FFT --> UI["Jetpack Compose UI\n(Warm Charcoal & Soft Peach)"]
     WF --> UI
     AMC --> UI
@@ -141,13 +170,14 @@ flowchart LR
 
 | Layer | Technology |
 | :--- | :--- |
-| **Language** | Kotlin 2.4 |
+| **Language** | Kotlin `2.4.21` |
 | **UI & Graphics** | Jetpack Compose, Material Design 3 (`Warm Charcoal #181719` & `Soft Peach #FFB07C`), `Canvas`, `ARGB_8888` `Bitmap` |
-| **Concurrency** | Kotlin Coroutines (`Dispatchers.IO`, `Dispatchers.Default`), `Channel`, `StateFlow`, `collectAsStateWithLifecycle` |
+| **Concurrency** | Kotlin Coroutines (`Dispatchers.IO`, `Dispatchers.Default`), buffered `Channel`, `StateFlow`, `collectAsStateWithLifecycle` |
 | **USB & Audio** | Android `UsbManager` (USB Host Bulk & Control Transfers), Android `AudioTrack` (`48 kHz PCM_16BIT`, `WRITE_BLOCKING`) |
 | **Storage** | Android `MediaStore.Downloads` (Zero-permission `.cu8` I/Q capture on Android 10+) |
 | **Typography** | Bundled `Inter` & `JetBrains Mono` (`fontFeatureSettings = "tnum"`) |
-| **Build & CI** | Gradle Kotlin DSL (`9.3.1`), AGP `9.1.1`, GitHub Actions, `apksigner` / `zipalign` |
+| **Testing** | JUnit 4, Robolectric `4.16.1` (offline unit & ViewModel span verification) |
+| **Build & CI** | Gradle Kotlin DSL (`9.3.1`), AGP `9.1.1`, Android SDK `24–36`, GitHub Actions, `apksigner` / `zipalign` |
 
 ---
 
@@ -165,7 +195,7 @@ flowchart LR
    base64 -d debug.keystore.base64 > debug.keystore
    ```
 
-2. **Run DSP, Audio Demodulator & Modulation Classifier unit tests:**
+2. **Run DSP, Audio Demodulator, Modulation Classifier & ViewModel Span unit tests:**
    ```bash
    chmod +x gradlew
    ./gradlew :app:testDebugUnitTest

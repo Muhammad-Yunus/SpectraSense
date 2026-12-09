@@ -386,7 +386,7 @@ class AudioDemodulator(
                         } else {
                             atan2(cross, dot) / PI.toFloat()
                         }
-                        if (activeMode == DemodMode.WFM) dPhase * 1.40f else dPhase * 6.5f
+                        if (activeMode == DemodMode.WFM) dPhase * 1.40f else dPhase * 9.0f
                     }
 
                     DemodMode.AM, DemodMode.OOK -> {

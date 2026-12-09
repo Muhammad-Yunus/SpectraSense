@@ -700,7 +700,7 @@ class UsbRtlSdrDriver(
         r82xxWriteMasked(0x17, openD, 0x08)
         r82xxWriteMasked(0x1A, rfMuxPoly, 0xC3)
         r82xxWriteReg(0x1B, tfBand)
-        r82xxWriteMasked(0x10, 0x08, 0x0F) // XTAL_LOW_CAP_0P: xtal_cap0p | 0x08
+        r82xxWriteMasked(0x10, 0x08, 0x0B) // XTAL_LOW_CAP_0P: xtal_cap0p | 0x08 (preserve bit 2)
         // Clear IMR calibration bits [5:0] only — preserve bit 7 (PWD_AMP) ON!
         r82xxWriteMasked(0x08, 0x00, 0x3F)
         r82xxWriteMasked(0x09, 0x00, 0x3F)
@@ -765,22 +765,24 @@ class UsbRtlSdrDriver(
 
         r82xxWriteMasked(0x10, 0x00, 0x10) // refdiv2 = 0 for 28.8 MHz xtal
         r82xxWriteMasked(0x10, (divNum shl 5), 0xE0)
-        r82xxWriteMasked(0x12, if (sdm != 0) 0x00 else 0x08, 0x18)
+        // Restore default VCO current (0x80) and set fractional/integer SDM mode
+        r82xxWriteMasked(0x12, 0x80 or (if (sdm != 0) 0x00 else 0x08), 0xE8)
         r82xxWriteReg(0x14, (ni and 0x3F) or (si shl 6))
         r82xxWriteReg(0x16, (sdm shr 8) and 0xFF)
         r82xxWriteReg(0x15, sdm and 0xFF)
 
-        // Verify PLL lock detector (bit 0x40 of status byte 2) and boost VCO current if needed
+        // Verify PLL lock detector (bit 0x40 of status byte 2) with up to 10 ms settle;
+        // boost VCO current (0x60) if initial lock does not settle within 4 ms.
         val status = ByteArray(3)
-        for (attempt in 0 until 2) {
+        for (attempt in 0 until 5) {
             try {
-                Thread.sleep(1)
+                Thread.sleep(2)
             } catch (_: InterruptedException) {
             }
             if (r82xxReadStatus(status, 3) && ((status[2].toInt() and 0x40) != 0)) {
                 return true
             }
-            if (attempt == 0) {
+            if (attempt == 1) {
                 r82xxWriteMasked(0x12, 0x60, 0xE0)
             }
         }

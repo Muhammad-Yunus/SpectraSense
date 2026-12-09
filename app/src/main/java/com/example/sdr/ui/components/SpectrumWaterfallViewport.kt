@@ -543,11 +543,13 @@ fun SpectrumWaterfallViewport(
                 ) {
                     val startMhz = spectrumState.spanStartHz / 1_000_000.0
                     val endMhz = spectrumState.spanEndHz / 1_000_000.0
-                    val stepMhz = (endMhz - startMhz) / 5.0
+                    val spanMhz = endMhz - startMhz
+                    val stepMhz = spanMhz / 5.0
+                    val tickFmt = if (spanMhz < 5.0) "%.2f MHz" else "%.1f MHz"
                     for (t in 0..5) {
                         val f = startMhz + t * stepMhz
                         Text(
-                            text = String.format(Locale.US, "%.1f MHz", f),
+                            text = String.format(Locale.US, tickFmt, f),
                             style = TabularMonoStyle.copy(
                                 fontSize = 9.5.sp,
                                 color = TextSecondary

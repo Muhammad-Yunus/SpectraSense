@@ -21,12 +21,38 @@ import kotlin.math.sqrt
 class ModulationClassifier(
     private val maxChannelSamples: Int = 24_000
 ) {
+    companion object {
+        private const val BB_FFT_SIZE = 256
+    }
+
     private val chanI = FloatArray(maxChannelSamples)
     private val chanQ = FloatArray(maxChannelSamples)
     private val envelope = FloatArray(maxChannelSamples)
     private val sortedEnv = FloatArray(maxChannelSamples)
     private val instFreq = FloatArray(maxChannelSamples)
     private val sortedPsd = FloatArray(2048)
+
+    private val bbHann = FloatArray(BB_FFT_SIZE) { n ->
+        (0.5 * (1.0 - cos(2.0 * PI * n / (BB_FFT_SIZE - 1)))).toFloat()
+    }
+    private val bbRe = FloatArray(BB_FFT_SIZE)
+    private val bbIm = FloatArray(BB_FFT_SIZE)
+    private val bbPower = DoubleArray(BB_FFT_SIZE)
+    private val bbSortedPower = DoubleArray(BB_FFT_SIZE)
+    private val bbBitRev = IntArray(BB_FFT_SIZE).also { table ->
+        val bits = 8
+        for (i in 0 until BB_FFT_SIZE) {
+            var rev = 0
+            var x = i
+            for (b in 0 until bits) {
+                rev = (rev shl 1) or (x and 1)
+                x = x ushr 1
+            }
+            table[i] = rev
+        }
+    }
+    private val bbCos = FloatArray(BB_FFT_SIZE / 2) { k -> cos(-2.0 * PI * k / BB_FFT_SIZE).toFloat() }
+    private val bbSin = FloatArray(BB_FFT_SIZE / 2) { k -> sin(-2.0 * PI * k / BB_FFT_SIZE).toFloat() }
 
     /**
      * Mixes the raw uint8 I/Q stream to baseband around [targetOffsetHz], decimates 10x
@@ -74,8 +100,7 @@ class ModulationClassifier(
         val peakFreqHz = (psdSpanStartHz + (peakBin.toDouble() / (psdLen - 1)) * spanHz).toLong()
         val snrDb = (peakDb - noiseFloorDb).coerceAtLeast(0f)
 
-        // 3. Compute Occupied Bandwidth (OBW) using both noise-floor margin (+5 dB) and peak (-23 dB)
-        // so broadband noise ripples far from the signal skirt don't inflate OBW.
+        // 3. Coarse OBW from panorama PSD (used only as fallback for short frames)
         val noiseLin = 10.0.pow(noiseFloorDb / 10.0)
         val peakLin = 10.0.pow(peakDb / 10.0)
         val obwThreshLin = maxOf(noiseLin * 3.2, peakLin * 0.005)
@@ -85,11 +110,10 @@ class ModulationClassifier(
         var totalExcessPower = 0.0
         for (b in obwLow..obwHigh) {
             val pLin = 10.0.pow(psdDbFs[b] / 10.0)
-            val excess = (pLin - obwThreshLin).coerceAtLeast(0.0)
-            totalExcessPower += excess
+            totalExcessPower += (pLin - obwThreshLin).coerceAtLeast(0.0)
         }
 
-        var obwHz = 0.0
+        var coarseObwHz = 0.0
         if (totalExcessPower > 0.0 && snrDb >= 4.0f) {
             var accPower = 0.0
             var leftEdge = peakBin
@@ -114,7 +138,7 @@ class ModulationClassifier(
                     break
                 }
             }
-            obwHz = ((rightEdge - leftEdge + 1) * binHz).coerceAtLeast(binHz)
+            coarseObwHz = ((rightEdge - leftEdge + 1) * binHz).coerceAtLeast(binHz)
         }
 
         // 4. Mix and decimate 10x around targetOffsetHz -> ~240 kSPS complex channel
@@ -123,7 +147,7 @@ class ModulationClassifier(
         val outCount = (totalIqPairs / decimation).coerceAtMost(maxChannelSamples)
         if (outCount < 32) {
             return SignalMetrics(
-                obwHz = obwHz,
+                obwHz = coarseObwHz,
                 snrDb = snrDb,
                 peakDbFs = peakDb,
                 peakFreqHz = peakFreqHz,
@@ -175,17 +199,49 @@ class ModulationClassifier(
             sumBlockQ += qVal
         }
 
-        // Remove RTL2832U ADC DC offset for modulated wideband/narrowband signals while preserving CW
-        val removeDc = obwHz > 3_000.0
+        // Compute span-independent high-res OBW (~937.5 Hz/bin at 240 kSPS) from 256-pt averaged FFT
+        val chanSampleRateHz = sampleRateHz / decimation.toFloat()
+        val bbObw = estimateBasebandObw(
+            outCount = outCount,
+            chanSampleRateHz = chanSampleRateHz.toDouble()
+        )
+        val obwHz = if (bbObw > 0.0) bbObw else coarseObwHz
+
+        // Remove RTL2832U ADC DC offset for wideband FM signals while preserving AM/CW carriers
+        val removeDc = obwHz >= 45_000.0
         val dcI = if (removeDc) (sumBlockI / outCount).toFloat() else 0f
         val dcQ = if (removeDc) (sumBlockQ / outCount).toFloat() else 0f
 
+        // Apply an adaptive channel LPF at 240 kSPS when the signal OBW is narrowband (< 45 kHz)
+        // so out-of-band wideband noise doesn't inflate PAPR/freqStdHz on 142-148 MHz NFM,
+        // 430-476 MHz UHF, Airband AM, or HF signals.
+        val useNarrowLpf = obwHz in 1_000.0..45_000.0
+        val chanLpAlpha = if (useNarrowLpf) {
+            (obwHz / 50_000.0).toFloat().coerceIn(0.30f, 0.72f)
+        } else {
+            1.0f
+        }
+        var lpI = 0f
+        var lpQ = 0f
+
         for (m in 0 until outCount) {
-            val iCentered = chanI[m] - dcI
-            val qCentered = chanQ[m] - dcQ
-            chanI[m] = iCentered
-            chanQ[m] = qCentered
-            val env = sqrt(iCentered * iCentered + qCentered * qCentered)
+            val rawCi = chanI[m] - dcI
+            val rawCq = chanQ[m] - dcQ
+            if (useNarrowLpf) {
+                if (m == 0) {
+                    lpI = rawCi
+                    lpQ = rawCq
+                } else {
+                    lpI += chanLpAlpha * (rawCi - lpI)
+                    lpQ += chanLpAlpha * (rawCq - lpQ)
+                }
+                chanI[m] = lpI
+                chanQ[m] = lpQ
+            } else {
+                chanI[m] = rawCi
+                chanQ[m] = rawCq
+            }
+            val env = sqrt(chanI[m] * chanI[m] + chanQ[m] * chanQ[m])
             envelope[m] = env
             sortedEnv[m] = env
         }
@@ -219,8 +275,6 @@ class ModulationClassifier(
         var freqSamples = 0
         var sumInstFreq = 0.0
         var sumInstFreqSq = 0.0
-
-        val chanSampleRateHz = sampleRateHz / decimation.toFloat()
 
         for (m in 0 until outCount) {
             val e = envelope[m]
@@ -329,18 +383,19 @@ class ModulationClassifier(
         }
 
         // FSK / GFSK: high instantaneous frequency deviation, relatively constant active envelope
-        if (freqStdHz > 4_000.0 && activeEnvCv < 0.38 && obwHz in 4_000.0..85_000.0) {
+        if (freqStdHz > 4_500.0 && activeEnvCv < 0.40 && obwHz in 4_000.0..85_000.0) {
             val conf = if (dutyCyclePct < 80f) 90 else 86
             return ModulationType.FSK_GFSK to conf
         }
 
-        // Narrowband FM voice
-        if (obwHz in 3_500.0..35_000.0 && freqStdHz > 1_200.0 && paprDb < 4.5f && dutyCyclePct >= 65f) {
-            return ModulationType.NFM_VOICE to 89
+        // Narrowband FM voice (2m VHF 142-148, Marine VHF, 70cm UHF 430-476, PMR/FRS/LMR)
+        if (obwHz in 3_500.0..40_000.0 && freqStdHz >= 900.0 && paprDb < 5.0f && dutyCyclePct >= 65f) {
+            val conf = (84 + ((snrDb - 6f) * 0.4f).toInt()).coerceIn(82, 95)
+            return ModulationType.NFM_VOICE to conf
         }
 
-        // AM voice/carrier: continuous carrier with envelope modulation
-        if (activeEnvCv in 0.10..0.65 && dutyCyclePct >= 65f && freqStdHz < 2_500.0) {
+        // AM voice/carrier: continuous carrier with envelope modulation (Airband 118-137, HF AM)
+        if (activeEnvCv in 0.08..0.68 && dutyCyclePct >= 65f && freqStdHz < 2_500.0) {
             return ModulationType.AM to 87
         }
 
@@ -352,10 +407,113 @@ class ModulationClassifier(
         // Fallback based on bandwidth & frequency variance rather than defaulting blindly to OOK
         return if (obwHz >= 80_000.0 && freqStdHz >= 4_000.0) {
             ModulationType.WFM_BROADCAST to 80
-        } else if (freqStdHz > 3_000.0) {
-            ModulationType.NFM_VOICE to 76
+        } else if (freqStdHz > 1_200.0) {
+            ModulationType.NFM_VOICE to 78
         } else {
             ModulationType.AM to 74
         }
+    }
+
+    /**
+     * Computes span-independent 99% Occupied Bandwidth from the 240 kSPS complex baseband stream
+     * using averaged Hann-windowed 256-pt FFTs (~937.5 Hz/bin). Prevents coarse panorama bins on
+     * wide sweeps (e.g. 430-476 MHz) from inflating narrowband OBW into WFM thresholds.
+     */
+    private fun estimateBasebandObw(
+        outCount: Int,
+        chanSampleRateHz: Double
+    ): Double {
+        val blockCount = (outCount / BB_FFT_SIZE).coerceAtMost(8)
+        if (blockCount <= 0) return 0.0
+
+        bbPower.fill(0.0)
+        for (blk in 0 until blockCount) {
+            val base = blk * BB_FFT_SIZE
+            for (i in 0 until BB_FFT_SIZE) {
+                val rev = bbBitRev[i]
+                val w = bbHann[i]
+                bbRe[rev] = chanI[base + i] * w
+                bbIm[rev] = chanQ[base + i] * w
+            }
+
+            var len = 2
+            while (len <= BB_FFT_SIZE) {
+                val half = len ushr 1
+                val step = BB_FFT_SIZE / len
+                var i = 0
+                while (i < BB_FFT_SIZE) {
+                    var twIdx = 0
+                    for (j in 0 until half) {
+                        val wr = bbCos[twIdx]
+                        val wi = bbSin[twIdx]
+                        val o = i + j + half
+                        val e = i + j
+                        val tr = wr * bbRe[o] - wi * bbIm[o]
+                        val ti = wr * bbIm[o] + wi * bbRe[o]
+                        bbRe[o] = bbRe[e] - tr
+                        bbIm[o] = bbIm[e] - ti
+                        bbRe[e] += tr
+                        bbIm[e] += ti
+                        twIdx += step
+                    }
+                    i += len
+                }
+                len = len shl 1
+            }
+
+            val halfN = BB_FFT_SIZE / 2
+            for (k in 0 until BB_FFT_SIZE) {
+                val src = (k + halfN) and (BB_FFT_SIZE - 1)
+                val re = bbRe[src].toDouble()
+                val im = bbIm[src].toDouble()
+                bbPower[k] += (re * re + im * im)
+            }
+        }
+
+        val invBlocks = 1.0 / blockCount
+        var peakBin = BB_FFT_SIZE / 2
+        var peakPower = 0.0
+        for (k in 0 until BB_FFT_SIZE) {
+            val p = bbPower[k] * invBlocks
+            bbPower[k] = p
+            bbSortedPower[k] = p
+            if (p > peakPower) {
+                peakPower = p
+                peakBin = k
+            }
+        }
+
+        bbSortedPower.sort()
+        val noisePower = bbSortedPower[(BB_FFT_SIZE * 0.25).toInt()].coerceAtLeast(1e-18)
+        if (peakPower < noisePower * 2.5) return 0.0
+
+        val thresh = maxOf(noisePower * 3.2, peakPower * 0.005)
+        var totalExcess = 0.0
+        for (k in 0 until BB_FFT_SIZE) {
+            totalExcess += (bbPower[k] - thresh).coerceAtLeast(0.0)
+        }
+        if (totalExcess <= 0.0) return 0.0
+
+        var acc = (bbPower[peakBin] - thresh).coerceAtLeast(0.0)
+        var left = peakBin
+        var right = peakBin
+        val target = totalExcess * 0.99
+        while (acc < target && (left > 0 || right < BB_FFT_SIZE - 1)) {
+            val pLeft = if (left > 0) (bbPower[left - 1] - thresh).coerceAtLeast(0.0) else 0.0
+            val pRight = if (right < BB_FFT_SIZE - 1) (bbPower[right + 1] - thresh).coerceAtLeast(0.0) else 0.0
+            if (pLeft <= 0.0 && pRight <= 0.0) break
+            if (pLeft >= pRight && left > 0) {
+                left--
+                acc += pLeft
+            } else if (right < BB_FFT_SIZE - 1) {
+                right++
+                acc += pRight
+            } else {
+                break
+            }
+        }
+
+        val bbBinHz = chanSampleRateHz / BB_FFT_SIZE.toDouble()
+        return ((right - left + 1) * bbBinHz).coerceAtLeast(bbBinHz)
     }
 }

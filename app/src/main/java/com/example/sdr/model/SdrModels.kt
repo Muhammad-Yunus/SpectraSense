@@ -46,6 +46,13 @@ enum class BandPreset(
         defaultCenterHz = 9_450_000L,
         defaultDemod = DemodMode.AM
     ),
+    FM_BROADCAST(
+        label = "FM Broadcast",
+        startHz = 88_000_000L,
+        endHz = 108_000_000L,
+        defaultCenterHz = 101_000_000L,
+        defaultDemod = DemodMode.WFM
+    ),
     AIRBAND(
         label = "Airband",
         startHz = 118_000_000L,
@@ -55,9 +62,16 @@ enum class BandPreset(
     ),
     VHF_2M(
         label = "2m VHF",
-        startHz = 144_000_000L,
+        startHz = 142_000_000L,
         endHz = 148_000_000L,
         defaultCenterHz = 145_500_000L,
+        defaultDemod = DemodMode.NFM
+    ),
+    MARINE_VHF(
+        label = "Marine VHF",
+        startHz = 156_000_000L,
+        endHz = 163_000_000L,
+        defaultCenterHz = 156_800_000L,
         defaultDemod = DemodMode.NFM
     ),
     ISM_433(
@@ -68,10 +82,10 @@ enum class BandPreset(
         defaultDemod = DemodMode.OOK
     ),
     UHF_70CM(
-        label = "70cm UHF",
-        startHz = 420_000_000L,
-        endHz = 450_000_000L,
-        defaultCenterHz = 433_920_000L,
+        label = "UHF 430–476",
+        startHz = 430_000_000L,
+        endHz = 476_000_000L,
+        defaultCenterHz = 446_000_000L,
         defaultDemod = DemodMode.NFM
     ),
     ADS_B_1090(

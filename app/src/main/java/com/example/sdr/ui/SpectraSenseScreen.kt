@@ -46,6 +46,7 @@ import com.example.sdr.ui.components.CopilotDrawerSidebar
 import com.example.sdr.ui.components.HardwareSelectorDialog
 import com.example.sdr.ui.components.SignalInspectorSidebar
 import com.example.sdr.ui.components.SpectrumWaterfallViewport
+import com.example.sdr.ui.components.SweepSpanDialog
 import com.example.sdr.ui.components.TopControlBar
 import com.example.ui.theme.CharcoalBg
 import com.example.ui.theme.MutedSlateSurface
@@ -63,6 +64,7 @@ fun SpectraSenseScreen(
     val spectrumState by viewModel.spectrumState.collectAsStateWithLifecycle()
 
     var showHardwareDialog by remember { mutableStateOf(false) }
+    var showSpanDialog by remember { mutableStateOf(false) }
     var showBandsDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -153,6 +155,7 @@ fun SpectraSenseScreen(
             TopControlBar(
                 uiState = uiState,
                 onHardwareClick = { showHardwareDialog = true },
+                onSpanClick = { showSpanDialog = true },
                 onBandsClick = { showBandsDialog = true },
                 onModeSelected = viewModel::setOperatingMode,
                 onToggleStreaming = viewModel::toggleStreaming,
@@ -231,6 +234,19 @@ fun SpectraSenseScreen(
             usbConnected = uiState.usbConnected,
             onSelectMode = viewModel::selectHardwareMode,
             onDismiss = { showHardwareDialog = false }
+        )
+    }
+
+    if (showSpanDialog) {
+        SweepSpanDialog(
+            activeBand = uiState.activeBand,
+            spanStartHz = uiState.spanStartHz,
+            spanEndHz = uiState.spanEndHz,
+            cursorFreqHz = uiState.cursorFreqHz,
+            nativeBandwidthHz = SdrViewModel.SAMPLE_RATE_HZ.toLong(),
+            onApplyCenterAndOffsetMhz = viewModel::setSweepSpanByCenterAndOffsetMhz,
+            onApplyStartStopMhz = viewModel::setSweepSpanByStartStopMhz,
+            onDismiss = { showSpanDialog = false }
         )
     }
 

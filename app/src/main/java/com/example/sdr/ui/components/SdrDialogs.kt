@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.CheckCircle
@@ -209,7 +211,11 @@ fun BandAndTuneDialog(
                 .fillMaxWidth(0.76f)
                 .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -423,5 +429,563 @@ fun BandAndTuneDialog(
                 }
             }
         }
+    }
+}
+
+private enum class SpanInputMode {
+    CENTER_OFFSET,
+    START_STOP
+}
+
+private enum class ActiveSpanField {
+    PRIMARY,
+    SECONDARY
+}
+
+@Composable
+fun SweepSpanDialog(
+    activeBand: BandPreset,
+    spanStartHz: Long,
+    spanEndHz: Long,
+    cursorFreqHz: Long,
+    nativeBandwidthHz: Long,
+    onApplyCenterAndOffsetMhz: (centerMhz: Double, halfSpanMhz: Double) -> Unit,
+    onApplyStartStopMhz: (startMhz: Double, stopMhz: Double) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val initialCenterMhz = ((spanStartHz + spanEndHz) / 2.0) / 1_000_000.0
+    val initialHalfMhz = ((spanEndHz - spanStartHz) / 2.0) / 1_000_000.0
+
+    var inputMode by remember { mutableStateOf(SpanInputMode.CENTER_OFFSET) }
+    var activeField by remember { mutableStateOf(ActiveSpanField.PRIMARY) }
+
+    var centerInput by remember(spanStartHz, spanEndHz) {
+        mutableStateOf(String.format(Locale.US, "%.3f", initialCenterMhz))
+    }
+    var halfSpanInput by remember(spanStartHz, spanEndHz) {
+        mutableStateOf(String.format(Locale.US, "%.2f", initialHalfMhz))
+    }
+    var startInput by remember(spanStartHz) {
+        mutableStateOf(String.format(Locale.US, "%.3f", spanStartHz / 1_000_000.0))
+    }
+    var stopInput by remember(spanEndHz) {
+        mutableStateOf(String.format(Locale.US, "%.3f", spanEndHz / 1_000_000.0))
+    }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val nativeHalfMhz = (nativeBandwidthHz / 2.0) / 1_000_000.0
+
+    // Live preview calculation
+    val previewRange: Pair<Double, Double>? = if (inputMode == SpanInputMode.CENTER_OFFSET) {
+        val c = centerInput.toDoubleOrNull()
+        val h = halfSpanInput.toDoubleOrNull()
+        if (c != null && h != null && h >= 0.1 && c in 0.6..1765.9) {
+            (c - h).coerceAtLeast(0.5) to (c + h).coerceAtMost(1766.0)
+        } else null
+    } else {
+        val s = startInput.toDoubleOrNull()
+        val e = stopInput.toDoubleOrNull()
+        if (s != null && e != null && s >= 0.5 && e <= 1766.0 && e - s >= 0.2) {
+            s to e
+        } else null
+    }
+
+    val previewSpanMhz = previewRange?.let { (s, e) -> (e - s).coerceAtLeast(0.0) } ?: 0.0
+    val previewHops = when {
+        previewSpanMhz <= 0.0 -> 0
+        previewSpanMhz * 1_000_000.0 <= nativeBandwidthHz -> 1
+        else -> (((previewSpanMhz * 1_000_000.0 + 1_999_999.0) / 2_000_000.0).toInt()).coerceIn(1, 64)
+    }
+
+    fun applyQuickWidth(totalWidthMhz: Double, useBandCenter: Boolean = false) {
+        errorMessage = null
+        val targetCenterMhz = if (useBandCenter) {
+            activeBand.defaultCenterHz / 1_000_000.0
+        } else if (inputMode == SpanInputMode.CENTER_OFFSET) {
+            centerInput.toDoubleOrNull() ?: (cursorFreqHz / 1_000_000.0)
+        } else {
+            val s = startInput.toDoubleOrNull()
+            val e = stopInput.toDoubleOrNull()
+            if (s != null && e != null && e > s) (s + e) / 2.0 else (cursorFreqHz / 1_000_000.0)
+        }
+        val half = (totalWidthMhz / 2.0).coerceIn(0.1, 50.0)
+        val s = (targetCenterMhz - half).coerceAtLeast(0.5)
+        val e = (targetCenterMhz + half).coerceAtMost(1766.0)
+        centerInput = String.format(Locale.US, "%.3f", targetCenterMhz)
+        halfSpanInput = String.format(Locale.US, "%.2f", half)
+        startInput = String.format(Locale.US, "%.3f", s)
+        stopInput = String.format(Locale.US, "%.3f", e)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MutedSlateSurface,
+            modifier = Modifier
+                .fillMaxWidth(0.76f)
+                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Sweep Width & Span",
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = if (previewRange != null) {
+                                val hopNote = if (previewHops <= 1) "1 hop (Native BW)" else "$previewHops hops"
+                                String.format(
+                                    Locale.US,
+                                    "%.2f–%.2f MHz • Width %.2f MHz • %s",
+                                    previewRange.first,
+                                    previewRange.second,
+                                    previewSpanMhz,
+                                    hopNote
+                                )
+                            } else {
+                                "Set valid range (0.2–100 MHz within 0.5–1766 MHz)"
+                            },
+                            style = TabularMonoStyle.copy(
+                                fontSize = 10.5.sp,
+                                color = if (previewHops <= 1 && previewRange != null) SoftPeach else TextSecondary
+                            )
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close sweep span dialog",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Left Column: Mode Switch + Two Input Boxes + Quick Width Chips
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Mode Tabs: CENTER ± | START - STOP
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(CharcoalBg)
+                                .border(1.dp, PillBorder, RoundedCornerShape(9.dp))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SpanModeTab(
+                                label = "CENTER ± SPAN",
+                                selected = inputMode == SpanInputMode.CENTER_OFFSET,
+                                onClick = {
+                                    errorMessage = null
+                                    if (inputMode != SpanInputMode.CENTER_OFFSET) {
+                                        val s = startInput.toDoubleOrNull()
+                                        val e = stopInput.toDoubleOrNull()
+                                        if (s != null && e != null && e > s) {
+                                            centerInput = String.format(Locale.US, "%.3f", (s + e) / 2.0)
+                                            halfSpanInput = String.format(Locale.US, "%.2f", (e - s) / 2.0)
+                                        }
+                                        inputMode = SpanInputMode.CENTER_OFFSET
+                                        activeField = ActiveSpanField.PRIMARY
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                testTag = "span_mode_center_tab"
+                            )
+                            SpanModeTab(
+                                label = "START – STOP",
+                                selected = inputMode == SpanInputMode.START_STOP,
+                                onClick = {
+                                    errorMessage = null
+                                    if (inputMode != SpanInputMode.START_STOP) {
+                                        val c = centerInput.toDoubleOrNull()
+                                        val h = halfSpanInput.toDoubleOrNull()
+                                        if (c != null && h != null && h > 0.0) {
+                                            startInput = String.format(Locale.US, "%.3f", (c - h).coerceAtLeast(0.5))
+                                            stopInput = String.format(Locale.US, "%.3f", (c + h).coerceAtMost(1766.0))
+                                        }
+                                        inputMode = SpanInputMode.START_STOP
+                                        activeField = ActiveSpanField.PRIMARY
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                testTag = "span_mode_start_stop_tab"
+                            )
+                        }
+
+                        if (inputMode == SpanInputMode.CENTER_OFFSET) {
+                            SpanValueFieldCard(
+                                label = "CENTER FREQ (MHz)",
+                                valueText = centerInput.ifEmpty { "0" },
+                                unit = "MHz",
+                                isActive = activeField == ActiveSpanField.PRIMARY,
+                                isError = errorMessage != null,
+                                onClick = { activeField = ActiveSpanField.PRIMARY },
+                                testTag = "span_center_field"
+                            )
+                            SpanValueFieldCard(
+                                label = "HALF-SPAN / ± OFFSET (MHz)",
+                                valueText = "± ${halfSpanInput.ifEmpty { "0" }}",
+                                unit = "MHz",
+                                isActive = activeField == ActiveSpanField.SECONDARY,
+                                isError = errorMessage != null,
+                                onClick = { activeField = ActiveSpanField.SECONDARY },
+                                testTag = "span_half_field"
+                            )
+                        } else {
+                            SpanValueFieldCard(
+                                label = "START FREQ (MHz)",
+                                valueText = startInput.ifEmpty { "0" },
+                                unit = "MHz",
+                                isActive = activeField == ActiveSpanField.PRIMARY,
+                                isError = errorMessage != null,
+                                onClick = { activeField = ActiveSpanField.PRIMARY },
+                                testTag = "span_start_field"
+                            )
+                            SpanValueFieldCard(
+                                label = "STOP FREQ (MHz)",
+                                valueText = stopInput.ifEmpty { "0" },
+                                unit = "MHz",
+                                isActive = activeField == ActiveSpanField.SECONDARY,
+                                isError = errorMessage != null,
+                                onClick = { activeField = ActiveSpanField.SECONDARY },
+                                testTag = "span_stop_field"
+                            )
+                        }
+
+                        Text(
+                            text = errorMessage ?: "QUICK SWEEP WIDTH PRESETS",
+                            style = TabularMonoStyle.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (errorMessage != null) com.example.ui.theme.AlertCrimson else TextSecondary
+                            )
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            QuickWidthChip(
+                                label = "2.4M RTL BW",
+                                highlighted = previewHops == 1 && kotlin.math.abs(previewSpanMhz - nativeHalfMhz * 2.0) < 0.05,
+                                onClick = { applyQuickWidth(nativeHalfMhz * 2.0) },
+                                modifier = Modifier.weight(1.35f),
+                                testTag = "span_preset_rtl_bw"
+                            )
+                            QuickWidthChip(
+                                label = "4M",
+                                highlighted = kotlin.math.abs(previewSpanMhz - 4.0) < 0.05,
+                                onClick = { applyQuickWidth(4.0) },
+                                modifier = Modifier.weight(0.75f),
+                                testTag = "span_preset_4m"
+                            )
+                            QuickWidthChip(
+                                label = "10M",
+                                highlighted = kotlin.math.abs(previewSpanMhz - 10.0) < 0.05,
+                                onClick = { applyQuickWidth(10.0) },
+                                modifier = Modifier.weight(0.8f),
+                                testTag = "span_preset_10m"
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            QuickWidthChip(
+                                label = "20M",
+                                highlighted = kotlin.math.abs(previewSpanMhz - 20.0) < 0.05,
+                                onClick = { applyQuickWidth(20.0) },
+                                modifier = Modifier.weight(1f),
+                                testTag = "span_preset_20m"
+                            )
+                            QuickWidthChip(
+                                label = "Full ${activeBand.label}",
+                                highlighted = false,
+                                onClick = {
+                                    errorMessage = null
+                                    val bandStartMhz = activeBand.startHz / 1_000_000.0
+                                    val bandEndMhz = activeBand.endHz / 1_000_000.0
+                                    startInput = String.format(Locale.US, "%.3f", bandStartMhz)
+                                    stopInput = String.format(Locale.US, "%.3f", bandEndMhz)
+                                    centerInput = String.format(Locale.US, "%.3f", (bandStartMhz + bandEndMhz) / 2.0)
+                                    halfSpanInput = String.format(Locale.US, "%.2f", (bandEndMhz - bandStartMhz) / 2.0)
+                                },
+                                modifier = Modifier.weight(1.6f),
+                                testTag = "span_preset_full_band"
+                            )
+                        }
+                    }
+
+                    // Right Column: Numeric Keypad + APPLY SWEEP button
+                    Column(
+                        modifier = Modifier.weight(0.9f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        fun updateActiveInput(transform: (String) -> String) {
+                            errorMessage = null
+                            when (inputMode) {
+                                SpanInputMode.CENTER_OFFSET -> {
+                                    if (activeField == ActiveSpanField.PRIMARY) {
+                                        centerInput = transform(centerInput)
+                                    } else {
+                                        halfSpanInput = transform(halfSpanInput)
+                                    }
+                                }
+                                SpanInputMode.START_STOP -> {
+                                    if (activeField == ActiveSpanField.PRIMARY) {
+                                        startInput = transform(startInput)
+                                    } else {
+                                        stopInput = transform(stopInput)
+                                    }
+                                }
+                            }
+                        }
+
+                        val keypadRows = listOf(
+                            listOf("1", "2", "3"),
+                            listOf("4", "5", "6"),
+                            listOf("7", "8", "9"),
+                            listOf(".", "0", "DEL")
+                        )
+                        keypadRows.forEach { keys ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                keys.forEach { key ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(WarmPillSurface)
+                                            .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                updateActiveInput { cur ->
+                                                    when (key) {
+                                                        "DEL" -> if (cur.isNotEmpty()) cur.dropLast(1) else ""
+                                                        "." -> if ('.' in cur) cur else "$cur."
+                                                        else -> if (cur.length < 10) "$cur$key" else cur
+                                                    }
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (key == "DEL") {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Backspace,
+                                                contentDescription = "Backspace",
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = key,
+                                                style = TabularMonoStyle.copy(
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TextPrimary
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (inputMode == SpanInputMode.CENTER_OFFSET) {
+                                    val c = centerInput.toDoubleOrNull()
+                                    val h = halfSpanInput.toDoubleOrNull()
+                                    if (c == null || h == null || c !in 0.6..1765.9 || h !in 0.1..50.0) {
+                                        errorMessage = "CENTER: 0.6–1765.9 MHz • ±: 0.1–50 MHz"
+                                    } else {
+                                        onApplyCenterAndOffsetMhz(c, h)
+                                        onDismiss()
+                                    }
+                                } else {
+                                    val s = startInput.toDoubleOrNull()
+                                    val e = stopInput.toDoubleOrNull()
+                                    if (s == null || e == null || s < 0.5 || e > 1766.0 || (e - s) < 0.2 || (e - s) > 100.0) {
+                                        errorMessage = "START < STOP • SPAN 0.2–100 MHz"
+                                    } else {
+                                        onApplyStartStopMhz(s, e)
+                                        onDismiss()
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SoftPeach,
+                                contentColor = CharcoalBg
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("span_apply_button")
+                        ) {
+                            Text(
+                                text = "APPLY SWEEP",
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpanModeTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String
+) {
+    Box(
+        modifier = modifier
+            .height(30.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (selected) SoftPeach else CharcoalBg)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = TabularMonoStyle.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) CharcoalBg else TextSecondary
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SpanValueFieldCard(
+    label: String,
+    valueText: String,
+    unit: String,
+    isActive: Boolean,
+    isError: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val borderColor = when {
+        isError -> com.example.ui.theme.AlertCrimson
+        isActive -> SoftPeach
+        else -> PillBorder
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(CharcoalBg)
+            .border(if (isActive) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp)
+            .testTag(testTag)
+    ) {
+        Text(
+            text = label,
+            style = TabularMonoStyle.copy(
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isActive) SoftPeach else TextSecondary
+            )
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = valueText,
+                style = TabularMonoStyle.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isActive) SoftPeach else TextPrimary
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = unit,
+                style = TabularMonoStyle.copy(
+                    fontSize = 11.sp,
+                    color = TextSecondary
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickWidthChip(
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String
+) {
+    Box(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (highlighted) WarmPillSurface else CharcoalBg)
+            .border(
+                1.dp,
+                if (highlighted) SoftPeach else PillBorder,
+                RoundedCornerShape(8.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = TabularMonoStyle.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (highlighted) SoftPeach else TextPrimary
+            ),
+            maxLines = 1
+        )
     }
 }
