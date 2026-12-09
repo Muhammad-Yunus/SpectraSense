@@ -226,4 +226,50 @@ class SdrDspPipelineTest {
         assertEquals(100_000L, FrequencyStep.STEP_100_KHZ.stepHz)
         assertEquals(1_000_000L, FrequencyStep.STEP_1_MHZ.stepHz)
     }
+
+    @Test
+    fun modulationClassifier_identifiesNoisyOffAirWfmBroadcastWithDcBias() {
+        val sampleRate = 2_400_000
+        val samplePairs = 16_384
+        val iqBytes = ByteArray(samplePairs * 2)
+        var fmPhase = 0.0
+        val deviationHz = 75_000.0
+        val audioHz = 1_500.0
+        var lfsr = 0xBEEF
+
+        for (n in 0 until samplePairs) {
+            lfsr = (lfsr ushr 1) xor (-(lfsr and 1) and 0xB400)
+            val noiseI = ((lfsr and 0x0F) - 7.5) * 1.4
+            lfsr = (lfsr ushr 1) xor (-(lfsr and 1) and 0xB400)
+            val noiseQ = ((lfsr and 0x0F) - 7.5) * 1.4
+            val instFreq = deviationHz * sin(2.0 * PI * audioHz * n / sampleRate.toDouble())
+            fmPhase += 2.0 * PI * instFreq / sampleRate.toDouble()
+            // Include realistic RTL2832U amplitude + DC offset + noise floor
+            val i = (129.0 + 38.0 * cos(fmPhase) + noiseI).toInt().coerceIn(0, 255)
+            val q = (126.0 + 38.0 * sin(fmPhase) + noiseQ).toInt().coerceIn(0, 255)
+            iqBytes[n * 2] = i.toByte()
+            iqBytes[n * 2 + 1] = q.toByte()
+        }
+
+        val fft = FftProcessor(2048)
+        val psd = FloatArray(2048)
+        fft.processAveragedFrame(iqBytes, iqBytes.size, psd)
+
+        val classifier = ModulationClassifier()
+        val metrics = classifier.analyze(
+            iqBytes = iqBytes,
+            iqByteCount = iqBytes.size,
+            sampleRateHz = sampleRate,
+            targetOffsetHz = 0f,
+            psdDbFs = psd,
+            psdSpanStartHz = 101_000_000L - 1_200_000L,
+            psdSpanEndHz = 101_000_000L + 1_200_000L,
+            cursorFreqHz = 101_000_000L,
+            adcClipped = fft.lastFrameClipped
+        )
+
+        assertEquals(ModulationType.WFM_BROADCAST, metrics.modulation)
+        assertTrue("Expected realistic WFM OBW <= 300 kHz, got ${metrics.obwHz}", metrics.obwHz in 85_000.0..300_000.0)
+        assertTrue("Expected continuous duty >= 80%, got ${metrics.dutyCyclePct}", metrics.dutyCyclePct >= 80f)
+    }
 }

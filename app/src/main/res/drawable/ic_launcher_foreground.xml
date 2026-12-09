@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/rf_copilot_icon_1796780006688"
+        android:drawable="@drawable/spectrasense_icon"
         android:gravity="center" />
 </layer-list>

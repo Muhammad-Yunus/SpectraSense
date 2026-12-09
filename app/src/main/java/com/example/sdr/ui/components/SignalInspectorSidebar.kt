@@ -208,9 +208,11 @@ fun SignalInspectorSidebar(
 
             // Compact Gain Control Row: inline readout + [-] + slim Slider + [+]
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = String.format(Locale.US, "+%.0fdB", uiState.gainDb),
@@ -225,7 +227,7 @@ fun SignalInspectorSidebar(
 
                 Box(
                     modifier = Modifier
-                        .size(width = 30.dp, height = 28.dp)
+                        .size(width = 30.dp, height = 26.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(7.dp))
@@ -237,11 +239,11 @@ fun SignalInspectorSidebar(
                         imageVector = Icons.Filled.Remove,
                         contentDescription = stringResource(R.string.cd_gain_decrease),
                         tint = TextPrimary,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
 
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 28.dp) {
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 26.dp) {
                     Slider(
                         value = uiState.gainDb,
                         onValueChange = onGainChange,
@@ -269,14 +271,14 @@ fun SignalInspectorSidebar(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .height(26.dp)
+                            .height(24.dp)
                             .testTag("gain_slider")
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(width = 30.dp, height = 28.dp)
+                        .size(width = 30.dp, height = 26.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(7.dp))
@@ -288,7 +290,7 @@ fun SignalInspectorSidebar(
                         imageVector = Icons.Filled.Add,
                         contentDescription = stringResource(R.string.cd_gain_increase),
                         tint = TextPrimary,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
@@ -302,7 +304,7 @@ fun SignalInspectorSidebar(
                 Row(
                     modifier = Modifier
                         .weight(1.75f)
-                        .height(32.dp)
+                        .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
@@ -319,7 +321,7 @@ fun SignalInspectorSidebar(
                     Box(
                         modifier = Modifier
                             .width(1.dp)
-                            .height(32.dp)
+                            .height(30.dp)
                             .background(PillBorder)
                     )
                     InspectorDemodSegment(
@@ -335,7 +337,7 @@ fun SignalInspectorSidebar(
                 Row(
                     modifier = Modifier
                         .weight(1.1f)
-                        .height(32.dp)
+                        .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (rec) RecordCoral.copy(alpha = 0.22f) else WarmPillSurface)
                         .border(
@@ -534,19 +536,19 @@ private fun InspectorMetricTile(
             .clip(RoundedCornerShape(8.dp))
             .background(WarmPillSurface)
             .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
             text = label,
             style = TabularMonoStyle.copy(
-                fontSize = 8.5.sp,
+                fontSize = 8.sp,
                 color = TextSecondary
             )
         )
         Text(
             text = value,
             style = TabularMonoStyle.copy(
-                fontSize = 13.5.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             ),
@@ -565,7 +567,7 @@ private fun InspectorDemodSegment(
 ) {
     Box(
         modifier = modifier
-            .height(32.dp)
+            .height(30.dp)
             .background(if (selected) PeachGlow else Color.Transparent)
             .clickable(onClick = onClick)
             .testTag(testTag),
