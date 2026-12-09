@@ -123,7 +123,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     private val iqRecorder = IqRecorder(appContext)
     private val waterfallBuffer = WaterfallBuffer(width = PANORAMA_BINS, height = 180)
 
-    private lateinit var usbDriver: UsbRtlSdrDriver
+    private val usbDriver: UsbRtlSdrDriver
     private var dspJob: Job? = null
     private var batteryJob: Job? = null
 
