@@ -20,13 +20,19 @@ class AudioDemodulator(
 ) {
     companion object {
         private const val TAG = "AudioDemodulator"
+        private const val INTERMEDIATE_RATE_HZ = 240_000
     }
 
     private var audioTrack: AudioTrack? = null
-    private val pcmBuffer = ShortArray(2048)
+    private val pcmBuffer = ShortArray(4096)
 
+    private var chanLpI = 0f
+    private var chanLpQ = 0f
     private var prevI = 0f
     private var prevQ = 0f
+    private var audioDecimAcc = 0f
+    private var audioDecimCount = 0
+    private var fmDcAvg = 0f
     private var deEmphState = 0f
     private var dcAvg = 0f
     private var agcPeak = 0.25f
@@ -40,18 +46,19 @@ class AudioDemodulator(
 
     fun start() {
         if (audioTrack != null) return
+        resetFilterStates()
         try {
             val minBuf = AudioTrack.getMinBufferSize(
                 audioSampleRateHz,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(4096)
+            ).coerceAtLeast(8192)
 
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
                 .setAudioFormat(
@@ -61,7 +68,7 @@ class AudioDemodulator(
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
-                .setBufferSizeInBytes(minBuf * 2)
+                .setBufferSizeInBytes(minBuf * 3)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
@@ -76,7 +83,7 @@ class AudioDemodulator(
     fun stop() {
         val track = audioTrack ?: return
         audioTrack = null
-        mixPhase = 0.0
+        resetFilterStates()
         try {
             track.pause()
             track.flush()
@@ -85,9 +92,24 @@ class AudioDemodulator(
         }
     }
 
+    private fun resetFilterStates() {
+        chanLpI = 0f
+        chanLpQ = 0f
+        prevI = 0f
+        prevQ = 0f
+        audioDecimAcc = 0f
+        audioDecimCount = 0
+        fmDcAvg = 0f
+        deEmphState = 0f
+        dcAvg = 0f
+        agcPeak = 0.25f
+        mixPhase = 0.0
+    }
+
     /**
-     * Mixes raw uint8 I/Q around [targetOffsetHz], decimates down to 48 kHz audio PCM,
-     * demodulates per [mode], and writes directly to [AudioTrack].
+     * Mixes raw uint8 I/Q around [targetOffsetHz], decimates Stage-1 to ~240 kSPS so
+     * Wideband FM (+/-75 kHz deviation) and NFM/AM channels remain distortion-free,
+     * demodulates, and decimates Stage-2 to 48 kHz PCM audio.
      */
     fun processAndPlay(
         iqBytes: ByteArray,
@@ -101,67 +123,105 @@ class AudioDemodulator(
         val totalPairs = iqByteCount / 2
         if (totalPairs < 100) return
 
-        val decimation = (sampleRateHz / audioSampleRateHz).coerceAtLeast(1)
-        val outCount = (totalPairs / decimation).coerceAtMost(pcmBuffer.size)
-        if (outCount <= 0) return
+        val stage1Decim = (sampleRateHz / INTERMEDIATE_RATE_HZ).coerceAtLeast(1)
+        val stage2Decim = (INTERMEDIATE_RATE_HZ / audioSampleRateHz).coerceAtLeast(1)
+        val stage1Count = totalPairs / stage1Decim
+        if (stage1Count <= 0) return
 
         val omegaStep = -2.0 * PI * targetOffsetHz / sampleRateHz.toDouble()
         var phase = mixPhase
         var ptr = 0
+        var pcmCount = 0
         val vol = volume.coerceIn(0f, 1f)
 
-        for (n in 0 until outCount) {
+        val lpAlpha = when (activeMode) {
+            DemodMode.WFM -> 0.85f   // ~90 kHz channel passband at 240 kSPS
+            DemodMode.NFM -> 0.26f   // ~12 kHz channel passband at 240 kSPS
+            DemodMode.AM, DemodMode.OOK -> 0.16f // ~6.5 kHz channel passband
+            DemodMode.OFF -> 1f
+        }
+
+        for (s in 0 until stage1Count) {
             var sumI = 0f
             var sumQ = 0f
-            for (d in 0 until decimation) {
+            for (d in 0 until stage1Decim) {
                 val iRaw = ((iqBytes[ptr++].toInt() and 0xFF) - 127.5f) / 127.5f
                 val qRaw = ((iqBytes[ptr++].toInt() and 0xFF) - 127.5f) / 127.5f
                 val c = cos(phase).toFloat()
-                val s = sin(phase).toFloat()
-                sumI += iRaw * c - qRaw * s
-                sumQ += iRaw * s + qRaw * c
+                val sSin = sin(phase).toFloat()
+                sumI += iRaw * c - qRaw * sSin
+                sumQ += iRaw * sSin + qRaw * c
                 phase += omegaStep
             }
             if (phase > PI || phase < -PI) {
                 phase %= (2.0 * PI)
             }
 
-            val iVal = sumI / decimation
-            val qVal = sumQ / decimation
+            val iMix = sumI / stage1Decim
+            val qMix = sumQ / stage1Decim
 
-            val audioSample = when (activeMode) {
-                DemodMode.NFM -> {
-                    // Quadrature FM discriminator: arg(z[n] * conj(z[n-1]))
-                    val cross = iVal * prevQ - qVal * prevI
-                    val dot = iVal * prevI + qVal * prevQ
-                    prevI = iVal
-                    prevQ = qVal
+            chanLpI += lpAlpha * (iMix - chanLpI)
+            chanLpQ += lpAlpha * (qMix - chanLpQ)
+
+            val chanSample = when (activeMode) {
+                DemodMode.WFM, DemodMode.NFM -> {
+                    // Quadrature FM discriminator at 240 kSPS: arg(z[n] * conj(z[n-1]))
+                    val cross = chanLpQ * prevI - chanLpI * prevQ
+                    val dot = chanLpI * prevI + chanLpQ * prevQ
+                    prevI = chanLpI
+                    prevQ = chanLpQ
                     val dPhase = atan2(cross, dot) / PI.toFloat()
-                    // 1-pole de-emphasis filter
-                    deEmphState = deEmphState * 0.82f + dPhase * 0.18f
-                    deEmphState * 2.2f
+                    if (activeMode == DemodMode.WFM) dPhase * 1.45f else dPhase * 6.5f
                 }
 
                 DemodMode.AM, DemodMode.OOK -> {
-                    val mag = sqrt(iVal * iVal + qVal * qVal)
-                    dcAvg = dcAvg * 0.992f + mag * 0.008f
-                    val ac = mag - dcAvg
-                    val absAc = kotlin.math.abs(ac)
-                    agcPeak = if (absAc > agcPeak) absAc else (agcPeak * 0.9992f + 0.0001f)
-                    (ac / agcPeak.coerceAtLeast(0.04f)) * 0.65f
+                    sqrt(chanLpI * chanLpI + chanLpQ * chanLpQ)
                 }
 
                 DemodMode.OFF -> 0f
             }
 
-            val scaled = (audioSample * vol).coerceIn(-0.95f, 0.95f)
-            pcmBuffer[n] = (scaled * Short.MAX_VALUE).toInt().toShort()
+            audioDecimAcc += chanSample
+            audioDecimCount++
+            if (audioDecimCount >= stage2Decim) {
+                val decimated = audioDecimAcc / stage2Decim
+                audioDecimAcc = 0f
+                audioDecimCount = 0
+
+                val audioOut = when (activeMode) {
+                    DemodMode.WFM, DemodMode.NFM -> {
+                        // Remove small carrier frequency offset DC and apply 75us de-emphasis
+                        fmDcAvg = fmDcAvg * 0.996f + decimated * 0.004f
+                        val ac = decimated - fmDcAvg
+                        val deAlpha = if (activeMode == DemodMode.WFM) 0.24f else 0.18f
+                        deEmphState += deAlpha * (ac - deEmphState)
+                        deEmphState
+                    }
+
+                    DemodMode.AM, DemodMode.OOK -> {
+                        dcAvg = dcAvg * 0.994f + decimated * 0.006f
+                        val ac = decimated - dcAvg
+                        val absAc = kotlin.math.abs(ac)
+                        agcPeak = if (absAc > agcPeak) absAc else (agcPeak * 0.9993f + 0.0001f)
+                        (ac / agcPeak.coerceAtLeast(0.03f)) * 0.65f
+                    }
+
+                    DemodMode.OFF -> 0f
+                }
+
+                if (pcmCount < pcmBuffer.size) {
+                    val scaled = (audioOut * vol).coerceIn(-0.95f, 0.95f)
+                    pcmBuffer[pcmCount++] = (scaled * Short.MAX_VALUE).toInt().toShort()
+                }
+            }
         }
         mixPhase = phase
 
-        try {
-            track.write(pcmBuffer, 0, outCount, AudioTrack.WRITE_NON_BLOCKING)
-        } catch (_: Exception) {
+        if (pcmCount > 0) {
+            try {
+                track.write(pcmBuffer, 0, pcmCount, AudioTrack.WRITE_NON_BLOCKING)
+            } catch (_: Exception) {
+            }
         }
     }
 }

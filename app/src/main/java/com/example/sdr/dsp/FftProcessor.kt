@@ -27,6 +27,7 @@ class FftProcessor(val fftSize: Int = DEFAULT_FFT_SIZE) {
     private val bitReversed = IntArray(fftSize)
     private val real = FloatArray(fftSize)
     private val imag = FloatArray(fftSize)
+    private val powerAccum = FloatArray(fftSize)
     private val twiddleCos: FloatArray
     private val twiddleSin: FloatArray
     private val windowCoherentGain: Float
@@ -84,6 +85,48 @@ class FftProcessor(val fftSize: Int = DEFAULT_FFT_SIZE) {
         val neededBytes = fftSize * 2
         if (byteOffset + neededBytes > iqBytes.size || outputDbFs.size < fftSize) return
 
+        val clipped = computeSegmentLinearPower(iqBytes, byteOffset, accumulate = false)
+        lastFrameClipped = clipped
+        finalizeDbFs(segments = 1, outputDbFs = outputDbFs)
+    }
+
+    /**
+     * Computes 50%-overlapping Welch/Bartlett averaged PSD across up to [iqByteCount] bytes.
+     * Significantly lowers noise variance so weak FM/ISM/telemetry carriers stand out above floor.
+     */
+    fun processAveragedFrame(
+        iqBytes: ByteArray,
+        iqByteCount: Int,
+        outputDbFs: FloatArray
+    ) {
+        val neededBytes = fftSize * 2
+        val available = iqByteCount.coerceAtMost(iqBytes.size)
+        if (available < neededBytes || outputDbFs.size < fftSize) return
+
+        powerAccum.fill(0f)
+        val hopBytes = fftSize // 50% overlap (fftSize/2 complex samples = fftSize bytes)
+        var offset = 0
+        var segments = 0
+        var anyClipped = false
+
+        while (offset + neededBytes <= available) {
+            if (computeSegmentLinearPower(iqBytes, offset, accumulate = true)) {
+                anyClipped = true
+            }
+            segments++
+            offset += hopBytes
+        }
+
+        if (segments <= 0) return
+        lastFrameClipped = anyClipped
+        finalizeDbFs(segments = segments, outputDbFs = outputDbFs)
+    }
+
+    private fun computeSegmentLinearPower(
+        iqBytes: ByteArray,
+        byteOffset: Int,
+        accumulate: Boolean
+    ): Boolean {
         // Pass 1: Compute DC mean and detect 8-bit ADC saturation (0 or 255)
         var sumI = 0f
         var sumQ = 0f
@@ -98,18 +141,15 @@ class FftProcessor(val fftSize: Int = DEFAULT_FFT_SIZE) {
             sumI += iRaw
             sumQ += qRaw
         }
-        lastFrameClipped = clipHits >= 4
+        val clipped = clipHits >= 4
         val meanI = sumI / fftSize
         val meanQ = sumQ / fftSize
 
         // Pass 2: Normalize [-1, 1], apply Blackman-Harris window, and store in bit-reversed order
-        val invScale = 1f / (127.5f * fftSize * windowCoherentGain)
         ptr = byteOffset
         for (n in 0 until fftSize) {
             val iNorm = ((iqBytes[ptr++].toInt() and 0xFF) - meanI)
             val qNorm = ((iqBytes[ptr++].toInt() and 0xFF) - meanQ)
-            val w = window[n] * invScale * fftSize
-            // Scale by 1 / (127.5 * windowCoherentGain * fftSize)
             val rev = bitReversed[n]
             real[rev] = (iNorm / 127.5f) * window[n]
             imag[rev] = (qNorm / 127.5f) * window[n]
@@ -146,20 +186,33 @@ class FftProcessor(val fftSize: Int = DEFAULT_FFT_SIZE) {
             step = step ushr 1
         }
 
-        // Pass 4: FFT-shift (swap halves) and convert magnitude^2 to dBFS
-        val normFactor = 1f / (fftSize * windowCoherentGain)
-        val normSq = normFactor * normFactor
+        // Accumulate centered linear power
         val half = fftSize / 2
         for (k in 0 until fftSize) {
             val shiftedIdx = (k + half) and (fftSize - 1)
             val re = real[shiftedIdx]
             val im = imag[shiftedIdx]
-            val power = (re * re + im * im) * normSq + 1e-12f
+            val p = re * re + im * im
+            if (accumulate) {
+                powerAccum[k] += p
+            } else {
+                powerAccum[k] = p
+            }
+        }
+        return clipped
+    }
+
+    private fun finalizeDbFs(segments: Int, outputDbFs: FloatArray) {
+        val normFactor = 1f / (fftSize * windowCoherentGain)
+        val normSq = (normFactor * normFactor) / segments.toFloat()
+        val half = fftSize / 2
+        for (k in 0 until fftSize) {
+            val power = powerAccum[k] * normSq + 1e-12f
             val db = 10f * log10(power)
             outputDbFs[k] = db.coerceIn(MIN_DBFS, MAX_DBFS)
         }
 
-        // Pass 5: Interpolate center DC bin (half) from neighbors to eliminate LO leakage spike
+        // Interpolate center DC bin (half) from neighbors to eliminate LO leakage spike
         outputDbFs[half] = 0.5f * (outputDbFs[half - 1] + outputDbFs[half + 1])
     }
 }

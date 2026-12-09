@@ -439,10 +439,17 @@ class UsbRtlSdrDriver(
         if (directSamplingActive == enabled) return
         directSamplingActive = enabled
         if (enabled) {
-            // Enable Q-branch direct sampling on RTL2832U ADC
-            demodWriteReg(0, 0x19, 0x02, 1)
+            // RTL-SDR V3 Q-branch direct sampling (< 28.8 MHz)
+            demodWriteReg(1, 0xB1, 0x1B, 1)
+            demodWriteReg(0, 0x08, 0x4D, 1)
+            demodWriteReg(0, 0x06, 0x90, 1) // Select Q-branch ADC input
+            demodWriteReg(0, 0x19, 0x05, 1)
             demodWriteReg(1, 0x15, 0x00, 1)
         } else {
+            // R820T2 / R828D Low-IF 3.57 MHz mode (In-phase ADC only, Zero-IF disabled)
+            demodWriteReg(1, 0xB1, 0x1A, 1)
+            demodWriteReg(0, 0x08, 0x4D, 1)
+            demodWriteReg(0, 0x06, 0x80, 1)
             demodWriteReg(0, 0x19, 0x05, 1)
             demodWriteReg(1, 0x15, 0x01, 1)
         }
@@ -478,14 +485,14 @@ class UsbRtlSdrDriver(
         demodWriteReg(1, 0x01, 0x10, 1)
         demodWriteReg(1, 0x15, 0x00, 1)
         demodWriteReg(1, 0x16, 0x0000, 2)
-        demodWriteReg(1, 0x17, 0x0000, 2)
-        demodWriteReg(1, 0x18, 0x0000, 2)
-        demodWriteReg(1, 0x19, 0x0000, 2)
+        for (reg in 0x16..0x1B) {
+            demodWriteReg(1, reg, 0x00, 1)
+        }
 
         // Load 16-tap RTL2832U FIR lowpass filter coefficients (12-bit packed)
         setFirCoefficients()
 
-        // Enable ADC I & Q paths + zero-IF / spectrum configuration
+        // Enable SDR mode, disable DAGC, and configure Low-IF defaults for R82xx
         demodWriteReg(0, 0x19, 0x05, 1)
         demodWriteReg(1, 0x93, 0xF0, 1)
         demodWriteReg(1, 0x94, 0x0F, 1)
@@ -493,7 +500,8 @@ class UsbRtlSdrDriver(
         demodWriteReg(1, 0x04, 0x00, 1)
         demodWriteReg(0, 0x61, 0x60, 1)
         demodWriteReg(0, 0x06, 0x80, 1)
-        demodWriteReg(1, 0xB1, 0x1B, 1)
+        demodWriteReg(1, 0xB1, 0x1A, 1)
+        demodWriteReg(0, 0x08, 0x4D, 1)
         demodWriteReg(0, 0x0D, 0x83, 1)
     }
 
@@ -543,11 +551,15 @@ class UsbRtlSdrDriver(
         for (i in r82xxRegs.indices) {
             i2cWriteReg(tunerI2cAddr, R82XX_REG_START + i, r82xxRegs[i])
         }
-        // Set standard 3.57 MHz IF filter bandwidth via shadow cache
-        r82xxWriteMasked(0x0A, 0x0B, 0x0F)
-        r82xxWriteMasked(0x0B, 0x6B, 0xFF)
-        // Enable V4 cable/HF RF switch on R828D (reg 0x06) when appropriate
-        r82xxWriteMasked(0x06, 0x32, 0xFF)
+
+        // Standard Digital/SDR IF configuration (3.57 MHz IF, wide passband, LNA TOP = 3)
+        r82xxWriteMasked(0x0C, 0x00, 0x0F)
+        r82xxWriteMasked(0x1D, 0x18, 0x38)
+        r82xxWriteMasked(0x06, 0x10, 0x70) // PRE_DECT off, +3dB IF filter gain
+        r82xxWriteMasked(0x1A, 0x20, 0x30) // AGC clock 60 Hz
+        r82xxWriteMasked(0x1F, 0x00, 0x80) // Loop-through attenuation off
+        r82xxWriteMasked(0x0A, 0x10, 0x1F) // Low-Q, wide IF passband (3.57 MHz)
+        r82xxWriteMasked(0x0B, 0x6B, 0xEF) // HP corner 1.0 MHz
         setI2cRepeater(false)
     }
 
@@ -556,31 +568,59 @@ class UsbRtlSdrDriver(
         val openD: Int
         val rfMuxPoly: Int
         val tfBand: Int
-        val xtalCap: Int
-        val imgR: Int
         when {
             mhz < 50.0 -> {
-                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0xDF; xtalCap = 0x00; imgR = 0x00
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0xDF
+            }
+            mhz < 55.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0xBE
+            }
+            mhz < 60.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x8B
+            }
+            mhz < 65.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x7B
+            }
+            mhz < 70.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x69
+            }
+            mhz < 75.0 -> {
+                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x58
+            }
+            mhz < 90.0 -> {
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x44
+            }
+            mhz < 110.0 -> {
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x34
             }
             mhz < 140.0 -> {
-                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0xBE; xtalCap = 0x00; imgR = 0x00
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x24
+            }
+            mhz < 180.0 -> {
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x14
+            }
+            mhz < 250.0 -> {
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x13
+            }
+            mhz < 280.0 -> {
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x11
             }
             mhz < 310.0 -> {
-                openD = 0x08; rfMuxPoly = 0x02; tfBand = 0x8B; xtalCap = 0x00; imgR = 0x00
+                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x00
             }
-            mhz < 580.0 -> {
-                openD = 0x00; rfMuxPoly = 0x02; tfBand = 0x41; xtalCap = 0x00; imgR = 0x00
+            mhz < 588.0 -> {
+                openD = 0x00; rfMuxPoly = 0x41; tfBand = 0x00
             }
             else -> {
-                openD = 0x00; rfMuxPoly = 0x42; tfBand = 0x00; xtalCap = 0x00; imgR = 0x00
+                openD = 0x00; rfMuxPoly = 0x40; tfBand = 0x00
             }
         }
         setI2cRepeater(true)
         r82xxWriteMasked(0x17, openD, 0x08)
         r82xxWriteMasked(0x1A, rfMuxPoly, 0xC3)
         r82xxWriteMasked(0x1B, tfBand, 0xFF)
-        r82xxWriteMasked(0x1D, xtalCap, 0x38)
-        r82xxWriteMasked(0x08, imgR, 0x80)
+        r82xxWriteMasked(0x10, 0x00, 0x03) // xtal_cap0p
+        r82xxWriteMasked(0x08, 0x00, 0x80) // image negative
         setI2cRepeater(false)
     }
 
@@ -620,25 +660,39 @@ class UsbRtlSdrDriver(
         val loFreqHz = rfFreqHz + IF_FREQ_HZ
         var mixDiv = 2
         var divNum = 0
-        while (mixDiv <= 64 && (loFreqHz * mixDiv) < 1_770_000_000L) {
+        while (mixDiv < 64 && (loFreqHz * mixDiv) < 1_770_000_000L) {
             mixDiv *= 2
             divNum++
         }
         val vcoFreqHz = loFreqHz * mixDiv
         val pllRef = RTL_XTAL_HZ
-        val nint = (vcoFreqHz / (2L * pllRef)).toInt()
-        val vcoFra = vcoFreqHz - (2L * pllRef * nint)
-        val sdm = ((vcoFra shl 16) / (2L * pllRef)).toInt() and 0xFFFF
+        val vcoDiv = (vcoFreqHz * 65_536L + pllRef) / (2L * pllRef)
+        val nint = (vcoDiv / 65_536L).toInt()
+        val sdm = (vcoDiv % 65_536L).toInt() and 0xFFFF
 
         val ni = ((nint - 13) / 4).coerceIn(0, 63)
-        val si = ((nint - 13) % 4).coerceIn(0, 3)
+        val si = (nint - 4 * ni - 13).coerceIn(0, 3)
 
         setI2cRepeater(true)
+        r82xxWriteMasked(0x10, 0x00, 0x10) // refdiv2 = 0 for 28.8 MHz xtal
         r82xxWriteMasked(0x10, (divNum shl 5), 0xE0)
-        r82xxWriteMasked(0x12, if (sdm != 0) 0x00 else 0x08, 0x08)
-        r82xxWriteReg(0x14, ni or (si shl 6))
-        r82xxWriteReg(0x15, sdm and 0xFF)
+        r82xxWriteMasked(0x12, if (sdm != 0) 0x00 else 0x08, 0x18)
+        r82xxWriteReg(0x14, (ni and 0x1F) or (si shl 6))
         r82xxWriteReg(0x16, (sdm shr 8) and 0xFF)
+        r82xxWriteReg(0x15, sdm and 0xFF)
+
+        // Verify PLL lock detector (bit 0x40 of status byte 2) and boost VCO current if needed
+        val status = ByteArray(3)
+        for (attempt in 0 until 2) {
+            if (r82xxReadStatus(status, 3) && ((status[2].toInt() and 0x40) != 0)) {
+                break
+            }
+            if (attempt == 0) {
+                r82xxWriteMasked(0x12, 0x60, 0xE0)
+            }
+        }
+        // Enable 8 kHz PLL autotune tracking
+        r82xxWriteMasked(0x1A, 0x08, 0x08)
         setI2cRepeater(false)
     }
 
@@ -650,6 +704,29 @@ class UsbRtlSdrDriver(
 
     private fun setI2cRepeater(enabled: Boolean) {
         demodWriteReg(1, 0x01, if (enabled) 0x18 else 0x10, 1)
+    }
+
+    private fun r82xxBitRev(byteVal: Int): Int {
+        val b = byteVal and 0xFF
+        var rev = 0
+        for (bit in 0 until 8) {
+            rev = (rev shl 1) or ((b ushr bit) and 1)
+        }
+        return rev
+    }
+
+    private fun r82xxReadStatus(outBuf: ByteArray, len: Int): Boolean {
+        val conn = connection ?: return false
+        val addrOut = byteArrayOf(0x00)
+        val writeIdx = (BLOCK_IIC shl 8) or 0x10
+        conn.controlTransfer(USB_OUT, 0, tunerI2cAddr, writeIdx, addrOut, 1, CTRL_TIMEOUT_MS)
+        val raw = ByteArray(len)
+        val read = conn.controlTransfer(USB_IN, 0, tunerI2cAddr, BLOCK_IIC shl 8, raw, len, CTRL_TIMEOUT_MS)
+        if (read < len) return false
+        for (i in 0 until len) {
+            outBuf[i] = r82xxBitRev(raw[i].toInt()).toByte()
+        }
+        return true
     }
 
     private fun r82xxWriteReg(reg: Int, value: Int) {

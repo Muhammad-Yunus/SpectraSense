@@ -21,6 +21,7 @@ enum class OperatingMode {
 enum class DemodMode(val label: String) {
     OFF("OFF"),
     NFM("NFM"),
+    WFM("WFM"),
     AM("AM"),
     OOK("OOK")
 }

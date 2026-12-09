@@ -307,10 +307,12 @@ fun SignalInspectorSidebar(
                         .background(WarmPillSurface)
                         .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
                 ) {
+                    val isFmBroadcast = uiState.cursorFreqHz in 87_500_000L..108_100_000L
+                    val targetFmMode = if (isFmBroadcast) DemodMode.WFM else DemodMode.NFM
                     InspectorDemodSegment(
-                        label = "NFM",
-                        selected = uiState.demodMode == DemodMode.NFM,
-                        onClick = { onDemodSelected(DemodMode.NFM) },
+                        label = if (isFmBroadcast) "WFM" else "NFM",
+                        selected = uiState.demodMode == DemodMode.NFM || uiState.demodMode == DemodMode.WFM,
+                        onClick = { onDemodSelected(targetFmMode) },
                         modifier = Modifier.weight(1f),
                         testTag = "demod_nfm_button"
                     )

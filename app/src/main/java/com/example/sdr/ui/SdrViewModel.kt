@@ -105,6 +105,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         private const val PANORAMA_BINS = 512
         private const val FFT_BINS = FftProcessor.DEFAULT_FFT_SIZE
         private const val IQ_FRAME_BYTES = 16_384
+        private const val LOCK_CHUNKS_PER_FRAME = 4
     }
 
     private val appContext: Context = application.applicationContext
@@ -129,6 +130,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     private var batteryJob: Job? = null
 
     private val iqBuffer = ByteArray(IQ_FRAME_BYTES)
+    private val lockFrameBuffer = ByteArray(IQ_FRAME_BYTES * LOCK_CHUNKS_PER_FRAME)
     private val fftOutput = FloatArray(FFT_BINS)
     private val panoramaRaw = FloatArray(PANORAMA_BINS) { -120f }
     private val panoramaDisplay = FloatArray(PANORAMA_BINS) { -120f }
@@ -242,9 +244,12 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     private fun startDspLoop() {
         dspJob = viewModelScope.launch(Dispatchers.Default) {
             var consecutiveReadErrors = 0
+            var lastSweepHopFreqHz = -1L
+
             while (isActive) {
                 if (!usbDriver.isHardwareConnected) {
                     consecutiveReadErrors = 0
+                    lastSweepHopFreqHz = -1L
                     delay(200L)
                     continue
                 }
@@ -269,40 +274,64 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                 if (ui.operatingMode == OperatingMode.LOCK) {
                     val lockStart = (cursorFreq - SAMPLE_RATE_HZ / 2L).coerceAtLeast(500_000L)
                     val lockEnd = lockStart + SAMPLE_RATE_HZ
-                    usbDriver.setCenterFrequencyHz(cursorFreq)
-                    val read = usbDriver.readIqSamples(iqBuffer)
-                    if (read >= FFT_BINS * 2) {
-                        consecutiveReadErrors = 0
-                        receivedAnySamples = true
-                        fftProcessor.processFrame(iqBuffer, 0, fftOutput)
+                    if (lastSweepHopFreqHz != cursorFreq) {
+                        usbDriver.setCenterFrequencyHz(cursorFreq)
+                        lastSweepHopFreqHz = cursorFreq
+                    }
+
+                    var lockBytes = 0
+                    for (chunk in 0 until LOCK_CHUNKS_PER_FRAME) {
+                        if (!isActive || !usbDriver.isHardwareConnected) break
+                        val read = usbDriver.readIqSamples(iqBuffer)
+                        if (read >= FFT_BINS * 2) {
+                            consecutiveReadErrors = 0
+                            receivedAnySamples = true
+                            val copyLen = read.coerceAtMost(lockFrameBuffer.size - lockBytes)
+                            if (copyLen > 0) {
+                                System.arraycopy(iqBuffer, 0, lockFrameBuffer, lockBytes, copyLen)
+                                lockBytes += copyLen
+                            }
+                            audioDemodulator.processAndPlay(
+                                iqBytes = iqBuffer,
+                                iqByteCount = read,
+                                sampleRateHz = SAMPLE_RATE_HZ,
+                                targetOffsetHz = 0f
+                            )
+                            if (iqRecorder.isRecording) {
+                                val totalBytes = iqRecorder.writeChunk(iqBuffer, read)
+                                _uiState.update {
+                                    it.copy(recordingState = it.recordingState.copy(bytesWritten = totalBytes))
+                                }
+                            }
+                        } else if (read <= 0) {
+                            consecutiveReadErrors++
+                            if (consecutiveReadErrors == 3) {
+                                usbDriver.recoverBulkEndpoint()
+                            } else if (consecutiveReadErrors >= 6 || !usbDriver.isAttachedDeviceStillPresent()) {
+                                usbDriver.close()
+                                resetToDisconnectedState("USB bulk transfer interrupted")
+                                consecutiveReadErrors = 0
+                            } else {
+                                delay(25L)
+                            }
+                            break
+                        }
+                    }
+
+                    if (lockBytes >= FFT_BINS * 2 && usbDriver.isHardwareConnected) {
+                        fftProcessor.processAveragedFrame(lockFrameBuffer, lockBytes, fftOutput)
                         frameClipped = fftProcessor.lastFrameClipped
                         resampleFftToPanorama(fftOutput, panoramaRaw)
-                        runChannelAnalysisAndAudio(
-                            iqByteCount = read,
-                            hopCenterHz = cursorFreq,
+                        runChannelAnalysis(
+                            iqBytes = lockFrameBuffer,
+                            iqByteCount = lockBytes,
+                            targetOffsetHz = 0f,
                             cursorFreqHz = cursorFreq,
                             spanStartHz = lockStart,
                             spanEndHz = lockEnd,
                             adcClipped = frameClipped
                         )
-                        if (iqRecorder.isRecording) {
-                            val totalBytes = iqRecorder.writeChunk(iqBuffer, read)
-                            _uiState.update {
-                                it.copy(recordingState = it.recordingState.copy(bytesWritten = totalBytes))
-                            }
-                        }
                         publishSpectrumFrame(lockStart, lockEnd, ui)
-                    } else if (read <= 0) {
-                        consecutiveReadErrors++
-                        if (consecutiveReadErrors == 3) {
-                            usbDriver.recoverBulkEndpoint()
-                        } else if (consecutiveReadErrors >= 6 || !usbDriver.isAttachedDeviceStillPresent()) {
-                            usbDriver.close()
-                            resetToDisconnectedState("USB bulk transfer interrupted")
-                            consecutiveReadErrors = 0
-                        } else {
-                            delay(25L)
-                        }
                     }
                 } else {
                     val hopCount = ((totalSpan + USABLE_HOP_BW_HZ - 1L) / USABLE_HOP_BW_HZ)
@@ -315,12 +344,20 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         val hopEndHz = (hopStartHz + USABLE_HOP_BW_HZ).coerceAtMost(spanEnd)
                         val hopCenterHz = (hopStartHz + hopEndHz) / 2L
 
-                        usbDriver.setCenterFrequencyHz(hopCenterHz)
+                        if (lastSweepHopFreqHz != hopCenterHz) {
+                            usbDriver.setCenterFrequencyHz(hopCenterHz)
+                            lastSweepHopFreqHz = hopCenterHz
+                            if (hopCount > 1) {
+                                // Flush one stale USB FIFO frame from the previous hop frequency
+                                usbDriver.readIqSamples(iqBuffer)
+                            }
+                        }
+
                         val read = usbDriver.readIqSamples(iqBuffer)
                         if (read >= FFT_BINS * 2) {
                             consecutiveReadErrors = 0
                             receivedAnySamples = true
-                            fftProcessor.processFrame(iqBuffer, 0, fftOutput)
+                            fftProcessor.processAveragedFrame(iqBuffer, read, fftOutput)
                             if (fftProcessor.lastFrameClipped) frameClipped = true
                             stitchHopIntoPanorama(
                                 fftDb = fftOutput,
@@ -332,21 +369,44 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
 
                             val halfHopSpan = SAMPLE_RATE_HZ / 2L
                             if (!cursorCaptured && abs(cursorFreq - hopCenterHz) <= halfHopSpan) {
-                                runChannelAnalysisAndAudio(
+                                val offsetHz = (cursorFreq - hopCenterHz).toFloat()
+                                audioDemodulator.processAndPlay(
+                                    iqBytes = iqBuffer,
                                     iqByteCount = read,
-                                    hopCenterHz = hopCenterHz,
+                                    sampleRateHz = SAMPLE_RATE_HZ,
+                                    targetOffsetHz = offsetHz
+                                )
+                                runChannelAnalysis(
+                                    iqBytes = iqBuffer,
+                                    iqByteCount = read,
+                                    targetOffsetHz = offsetHz,
                                     cursorFreqHz = cursorFreq,
                                     spanStartHz = spanStart,
                                     spanEndHz = spanEnd,
                                     adcClipped = frameClipped
                                 )
-                                cursorCaptured = true
-                            }
-                            if (iqRecorder.isRecording && abs(cursorFreq - hopCenterHz) <= halfHopSpan) {
-                                val totalBytes = iqRecorder.writeChunk(iqBuffer, read)
-                                _uiState.update {
-                                    it.copy(recordingState = it.recordingState.copy(bytesWritten = totalBytes))
+                                if (iqRecorder.isRecording) {
+                                    val totalBytes = iqRecorder.writeChunk(iqBuffer, read)
+                                    _uiState.update {
+                                        it.copy(recordingState = it.recordingState.copy(bytesWritten = totalBytes))
+                                    }
                                 }
+                                // Keep audio flowing slightly longer on active cursor hop during multi-hop sweeps
+                                if (hopCount > 1 && ui.demodMode != DemodMode.OFF) {
+                                    for (extra in 0 until 2) {
+                                        if (!isActive || !usbDriver.isHardwareConnected) break
+                                        val extraRead = usbDriver.readIqSamples(iqBuffer)
+                                        if (extraRead > 0) {
+                                            audioDemodulator.processAndPlay(
+                                                iqBytes = iqBuffer,
+                                                iqByteCount = extraRead,
+                                                sampleRateHz = SAMPLE_RATE_HZ,
+                                                targetOffsetHz = offsetHz
+                                            )
+                                        }
+                                    }
+                                }
+                                cursorCaptured = true
                             }
                         } else if (read <= 0) {
                             consecutiveReadErrors++
@@ -370,28 +430,21 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun runChannelAnalysisAndAudio(
+    private fun runChannelAnalysis(
+        iqBytes: ByteArray,
         iqByteCount: Int,
-        hopCenterHz: Long,
+        targetOffsetHz: Float,
         cursorFreqHz: Long,
         spanStartHz: Long,
         spanEndHz: Long,
         adcClipped: Boolean
     ) {
-        val offsetHz = (cursorFreqHz - hopCenterHz).toFloat()
-        audioDemodulator.processAndPlay(
-            iqBytes = iqBuffer,
-            iqByteCount = iqByteCount,
-            sampleRateHz = SAMPLE_RATE_HZ,
-            targetOffsetHz = offsetHz
-        )
-
-        if (frameCounter % 4L == 0L) {
+        if (frameCounter % 2L == 0L) {
             val metrics = modulationClassifier.analyze(
-                iqBytes = iqBuffer,
+                iqBytes = iqBytes,
                 iqByteCount = iqByteCount,
                 sampleRateHz = SAMPLE_RATE_HZ,
-                targetOffsetHz = offsetHz,
+                targetOffsetHz = targetOffsetHz,
                 psdDbFs = panoramaDisplay,
                 psdSpanStartHz = spanStartHz,
                 psdSpanEndHz = spanEndHz,
@@ -448,13 +501,15 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     private fun resampleFftToPanorama(fftDb: FloatArray, out: FloatArray) {
         val srcLen = fftDb.size
         val dstLen = out.size
+        val binsPerPixel = srcLen.toFloat() / dstLen.toFloat()
         for (i in 0 until dstLen) {
-            val pos = (i.toFloat() / (dstLen - 1)) * (srcLen - 1)
-            val idx0 = pos.toInt().coerceIn(0, srcLen - 1)
-            val idx1 = (idx0 + 1).coerceAtMost(srcLen - 1)
-            val frac = pos - idx0
-            val v = fftDb[idx0] * (1f - frac) + fftDb[idx1] * frac
-            out[i] = out[i] * 0.35f + v * 0.65f
+            val startIdx = (i * binsPerPixel).toInt().coerceIn(0, srcLen - 1)
+            val endIdx = (((i + 1) * binsPerPixel).toInt() - 1).coerceIn(startIdx, srcLen - 1)
+            var maxVal = -120f
+            for (k in startIdx..endIdx) {
+                if (fftDb[k] > maxVal) maxVal = fftDb[k]
+            }
+            out[i] = if (out[i] <= -119.5f) maxVal else (out[i] * 0.25f + maxVal * 0.75f)
         }
     }
 
@@ -474,14 +529,24 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
             .coerceIn(startBin, PANORAMA_BINS - 1)
 
         val fftLowHz = hopCenterHz - SAMPLE_RATE_HZ / 2.0
+        val binHz = spanHz / (PANORAMA_BINS - 1)
+        val halfBinHz = binHz * 0.5
         for (b in startBin..endBin) {
-            val freqHz = spanStartHz + (b.toDouble() / (PANORAMA_BINS - 1)) * spanHz
-            val fftPos = ((freqHz - fftLowHz) / SAMPLE_RATE_HZ.toDouble()) * (fftDb.size - 1)
-            val idx0 = fftPos.toInt().coerceIn(0, fftDb.size - 1)
-            val idx1 = (idx0 + 1).coerceAtMost(fftDb.size - 1)
-            val frac = (fftPos - idx0).toFloat()
-            val sampleDb = fftDb[idx0] * (1f - frac) + fftDb[idx1] * frac
-            panoramaOut[b] = panoramaOut[b] * 0.30f + sampleDb * 0.70f
+            val freqHz = spanStartHz + b * binHz
+            val fLow = (((freqHz - halfBinHz - fftLowHz) / SAMPLE_RATE_HZ.toDouble()) * (fftDb.size - 1))
+                .toInt().coerceIn(0, fftDb.size - 1)
+            val fHigh = (((freqHz + halfBinHz - fftLowHz) / SAMPLE_RATE_HZ.toDouble()) * (fftDb.size - 1))
+                .toInt().coerceIn(fLow, fftDb.size - 1)
+
+            var peakDb = -120f
+            for (k in fLow..fHigh) {
+                if (fftDb[k] > peakDb) peakDb = fftDb[k]
+            }
+            panoramaOut[b] = if (panoramaOut[b] <= -119.5f) {
+                peakDb
+            } else {
+                panoramaOut[b] * 0.25f + peakDb * 0.75f
+            }
         }
     }
 
@@ -594,6 +659,8 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
             ui.spanStartHz
         }
         val newEnd = if (mode == OperatingMode.LOCK) newStart + SAMPLE_RATE_HZ else ui.spanEndHz
+        panoramaRaw.fill(-120f)
+        panoramaDisplay.fill(-120f)
         _spectrumState.update {
             it.copy(spanStartHz = newStart, spanEndHz = newEnd)
         }
@@ -602,14 +669,18 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectBandPreset(preset: BandPreset) {
+        val syncedDemod = syncFmDemodForFrequency(_uiState.value.demodMode, preset.defaultCenterHz)
         _uiState.update {
             it.copy(
                 activeBand = preset,
                 spanStartHz = preset.startHz,
                 spanEndHz = preset.endHz,
-                cursorFreqHz = preset.defaultCenterHz
+                cursorFreqHz = preset.defaultCenterHz,
+                demodMode = syncedDemod
             )
         }
+        panoramaRaw.fill(-120f)
+        panoramaDisplay.fill(-120f)
         _spectrumState.update {
             it.copy(spanStartHz = preset.startHz, spanEndHz = preset.endHz)
         }
@@ -627,13 +698,17 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         val halfSpan = currentSpan / 2L
         val newStart = (freqHz - halfSpan).coerceAtLeast(500_000L)
         val newEnd = newStart + currentSpan
+        val syncedDemod = syncFmDemodForFrequency(_uiState.value.demodMode, freqHz)
         _uiState.update {
             it.copy(
                 spanStartHz = newStart,
                 spanEndHz = newEnd,
-                cursorFreqHz = freqHz
+                cursorFreqHz = freqHz,
+                demodMode = syncedDemod
             )
         }
+        panoramaRaw.fill(-120f)
+        panoramaDisplay.fill(-120f)
         _spectrumState.update {
             it.copy(spanStartHz = newStart, spanEndHz = newEnd)
         }
@@ -649,7 +724,20 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         val spec = _spectrumState.value
         val clamped = fraction.coerceIn(0f, 1f)
         val newFreq = (spec.spanStartHz + clamped * (spec.spanEndHz - spec.spanStartHz)).toLong()
-        _uiState.update { it.copy(cursorFreqHz = newFreq) }
+        val syncedDemod = syncFmDemodForFrequency(_uiState.value.demodMode, newFreq)
+        _uiState.update { it.copy(cursorFreqHz = newFreq, demodMode = syncedDemod) }
+    }
+
+    private fun syncFmDemodForFrequency(current: DemodMode, freqHz: Long): DemodMode {
+        val next = when {
+            current != DemodMode.NFM && current != DemodMode.WFM -> current
+            freqHz in 87_500_000L..108_100_000L -> DemodMode.WFM
+            else -> DemodMode.NFM
+        }
+        if (next != audioDemodulator.mode) {
+            audioDemodulator.mode = next
+        }
+        return next
     }
 
     fun setGainDb(gainDb: Float) {

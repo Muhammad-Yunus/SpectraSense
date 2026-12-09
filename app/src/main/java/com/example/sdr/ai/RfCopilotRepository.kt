@@ -109,6 +109,8 @@ class SampleRfCopilotRepository : RfCopilotRepository {
         val peakStr = "${telemetry.peakDbFs.toInt()} dBFS"
 
         val recommendedDemod = when {
+            telemetry.detectedModulation.contains("WFM", ignoreCase = true) ||
+                telemetry.centerFreqHz in 87_500_000L..108_100_000L -> DemodMode.WFM
             telemetry.detectedModulation.contains("OOK", ignoreCase = true) -> DemodMode.OOK
             telemetry.detectedModulation.contains("NFM", ignoreCase = true) -> DemodMode.NFM
             telemetry.detectedModulation.contains("FSK", ignoreCase = true) -> DemodMode.NFM
@@ -116,6 +118,7 @@ class SampleRfCopilotRepository : RfCopilotRepository {
         }
 
         val bandContext = when {
+            telemetry.centerFreqHz in 87_500_000L..108_100_000L -> "Broadcast FM band (87.5–108 MHz)"
             telemetry.centerFreqHz in 433_000_000L..434_800_000L -> "433 MHz ISM band allocation"
             telemetry.centerFreqHz in 144_000_000L..148_000_000L -> "2m VHF allocation"
             telemetry.centerFreqHz in 118_000_000L..137_000_000L -> "VHF Airband allocation"
