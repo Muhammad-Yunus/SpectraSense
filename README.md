@@ -16,20 +16,6 @@
 
 ---
 
-## Visual Theme & App Identity
-
-SpectraSense pairs a custom **Warm Charcoal & Soft Peach** RF spectrum launcher icon (`docs/app-icon.png`) with a unified Material 3 interface designed for low-glare field inspection:
-
-| Role | Color | Hex |
-| :--- | :--- | :--- |
-| **Primary Background** | Dark Charcoal | `#181719` |
-| **Surface / Card** | Muted Slate | `#252326` |
-| **Primary Accent / Trace** | Soft Peach | `#FFB07C` |
-| **Secondary Accent** | Terracotta | `#E07A5F` |
-| **Primary Text** | Warm Off-White | `#F5EBE6` |
-
----
-
 ## Screenshots
 
 <p align="center">
