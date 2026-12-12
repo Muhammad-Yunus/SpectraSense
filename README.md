@@ -32,21 +32,29 @@ SpectraSense pairs a custom **Warm Charcoal & Soft Peach** RF spectrum launcher 
 
 ## Screenshots
 
+<p align="center">
+  <img src="docs/screenshot-fm-band.jpg" alt="FM Broadcast Band (99.80–102.20 MHz) &amp; RF Copilot" width="100%" />
+  <br />
+  <strong>Primary View — FM Broadcast Band (99.80–102.20 MHz) &amp; RF Copilot</strong>
+  <br />
+  <sub>Default 2.4 MHz RTL-SDR native-bandwidth sweep centered on FM Broadcast (<code>100.806 MHz • WFM Broadcast • 132.2 kHz OBW • SNR +20 dB</code>), featuring configurable <strong>SPAN</strong> controls, frequency step arrows (<code>10 kHz / 100 kHz / 1 MHz</code>), Start/Stop streaming, and the expanded RF Copilot drawer with cropped waterfall telemetry.</sub>
+</p>
+
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshot-inspector.jpg" alt="Signal Inspector Mode" />
+      <img src="docs/screenshot-vhf-2m.jpg" alt="2m VHF Band (143.03–145.43 MHz) Signal Inspector" />
       <br />
-      <strong>State A — Signal Inspector &amp; Live Waterfall</strong>
+      <strong>2m VHF Band (143.03–145.43 MHz) — Signal Inspector</strong>
       <br />
-      <sub>Real-time PSD spectrum, peak hold &amp; baseline traces, thermal waterfall, live AMC metrics (OBW, SNR, PAPR, Duty), configurable sweep width (<strong>SPAN</strong> popup), frequency step arrows (<code>10 kHz / 100 kHz / 1 MHz</code>), Start/Stop streaming, WFM/NFM/AM audio demod, and <code>.cu8</code> IQ recording.</sub>
+      <sub>Narrowband VHF live spectrum &amp; waterfall (<code>144.03 MHz • 12.2 kHz OBW • SNR +26 dB</code>) with real-time PAPR/Duty telemetry, RF gain control, NFM/AM audio demodulation, and <code>.cu8</code> IQ recording.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshot-copilot.jpg" alt="Expanded RF Copilot Drawer" />
+      <img src="docs/screenshot-hf-band.jpg" alt="HF Direct Sampling (3.85–6.25 MHz) Q-Branch" />
       <br />
-      <strong>State B — Expanded RF Copilot Drawer</strong>
+      <strong>HF Band (3.85–6.25 MHz) — Direct Sampling Q-Branch</strong>
       <br />
-      <sub>Slide-over RF analysis workspace with cropped waterfall spectrogram context, structured modulation breakdown, and one-tap interactive SDR control chips.</sub>
+      <sub>Automatic RTL-SDR V3 Q-branch direct sampling below <code>28.8 MHz</code> showing wideband HF spectrum activity (<code>4.84 MHz • 77.8 kHz OBW • SNR +29 dB</code>) with AM demodulation and peak hold trace.</sub>
     </td>
   </tr>
 </table>
@@ -135,8 +143,9 @@ All 8 presets default to a `2.4 MHz` native RTL-SDR sweep around their center fr
 │           └── SdrViewModelSpanTest.kt                  # Robolectric tests for 2.4 MHz & SPAN controls
 ├── docs/
 │   ├── app-icon.png                                     # SpectraSense app logo (Warm Charcoal/Peach)
-│   ├── screenshot-copilot.jpg
-│   └── screenshot-inspector.jpg
+│   ├── screenshot-fm-band.jpg                           # Primary FM Broadcast (99.80–102.20 MHz) capture
+│   ├── screenshot-hf-band.jpg                           # HF Direct Sampling (3.85–6.25 MHz) capture
+│   └── screenshot-vhf-2m.jpg                            # 2m VHF (143.03–145.43 MHz) Inspector capture
 └── gradle/
     ├── libs.versions.toml                               # Centralized dependency version catalog
     └── wrapper/gradle-wrapper.properties                # Gradle 9.3.1 wrapper config
